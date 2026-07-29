@@ -341,7 +341,7 @@ do_config() {
     local ans; read -r ans || break
     local key=""
     case "$ans" in
-      q|Q|"") printf '\n저장했습니다: %s\n새 세션을 열면 반영됩니다.\n\n' "$STATUSLINE_CONF"; break ;;
+      q|Q|"") printf '\n저장했습니다: %s\n상태줄이 다음에 갱신될 때 바로 반영됩니다.\n\n' "$STATUSLINE_CONF"; break ;;
       t|T) key="TWO_LINES" ;;
       e|E) key="USE_EMOJI" ;;
       a|A) key="ENABLE_ALERT" ;;

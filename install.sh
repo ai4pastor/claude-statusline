@@ -21,6 +21,7 @@ SCRIPTS_DIR="$CLAUDE_DIR/scripts"
 TARGET="$SCRIPTS_DIR/statusline.sh"
 CONF="$CLAUDE_DIR/statusline.conf"
 SETTINGS="$CLAUDE_DIR/settings.json"
+SKILL_DIR="$CLAUDE_DIR/skills/a4p-statusline"
 
 ASSUME_YES=0
 DRY_RUN=0
@@ -90,10 +91,11 @@ ok "Claude Code 폴더 확인: $CLAUDE_DIR"
 step "2. 상태줄 파일 준비"
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)
-SRC_SH=""; SRC_CONF=""
+SRC_SH=""; SRC_CONF=""; SRC_SKILL=""
 if [ -n "$HERE" ] && [ -f "$HERE/statusline.sh" ]; then
   SRC_SH="$HERE/statusline.sh"
   SRC_CONF="$HERE/statusline.conf.example"
+  SRC_SKILL="$HERE/skills/a4p-statusline/SKILL.md"
   ok "내려받은 폴더에서 찾았습니다"
 else
   TMPD=$(mktemp -d 2>/dev/null) || die "임시 폴더를 만들지 못했습니다"
@@ -104,8 +106,10 @@ else
   }
   fetch "$REPO_RAW/statusline.sh" "$TMPD/statusline.sh" || die "내려받기에 실패했습니다. 인터넷 연결을 확인해 주세요."
   fetch "$REPO_RAW/statusline.conf.example" "$TMPD/statusline.conf.example" || true
+  fetch "$REPO_RAW/skills/a4p-statusline/SKILL.md" "$TMPD/SKILL.md" || true
   SRC_SH="$TMPD/statusline.sh"
   SRC_CONF="$TMPD/statusline.conf.example"
+  SRC_SKILL="$TMPD/SKILL.md"
   ok "내려받기 완료"
 fi
 
@@ -151,6 +155,7 @@ if [ "$DRY_RUN" = 1 ]; then
   say "  [미리보기] 아래 작업을 하게 됩니다:"
   say "    · $TARGET  ← 상태줄 본체 복사"
   [ "$KEEP_CONF" = 0 ] && say "    · $CONF  ← 설정 파일 생성"
+  [ -f "$SRC_SKILL" ] && say "    · $SKILL_DIR/SKILL.md  ← Claude 스킬 설치"
   [ -f "$SETTINGS" ] && say "    · $SETTINGS.bak.$STAMP  ← 백업"
   say "    · settings.json 의 statusLine 을 $TARGET 로 지정"
   say ""
@@ -166,6 +171,16 @@ ok "본체 설치: $TARGET"
 
 if [ "$KEEP_CONF" = 0 ] && [ -f "$SRC_CONF" ]; then
   cp "$SRC_CONF" "$CONF" && ok "설정 파일 생성: $CONF"
+fi
+
+# Claude 스킬 — "상태줄에서 비용 빼줘" 처럼 말로 설정할 수 있게 해줍니다
+if [ -f "$SRC_SKILL" ]; then
+  mkdir -p "$SKILL_DIR" 2>/dev/null
+  if cp "$SRC_SKILL" "$SKILL_DIR/SKILL.md" 2>/dev/null; then
+    ok "Claude 스킬 설치: $SKILL_DIR/SKILL.md"
+  else
+    warn "스킬 설치를 건너뛰었습니다 (상태줄 자체는 정상 동작합니다)"
+  fi
 fi
 
 if [ -f "$SETTINGS" ]; then
@@ -199,6 +214,7 @@ printf '
  설치가 끝났습니다. \033[1mClaude Code 를 새로 열면\033[0m 상태줄이 보입니다.
 
  설정 바꾸기      %s --config
+                  또는 Claude 에게 "상태줄에서 비용 빼줘" 라고 말하세요
  안 보일 때       %s --doctor
  되돌리기         bash uninstall.sh
  설정 파일        %s
