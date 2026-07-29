@@ -75,6 +75,7 @@ C_OFF=$'\033[0m'
 # ╚══════════════════════════════════════════════════════════════════╝
 
 STATUSLINE_CONF="${STATUSLINE_CONF:-$HOME/.claude/statusline.conf}"
+export STATUSLINE_CONF   # --config 가 자기 자신을 다시 부를 때 같은 파일을 보게
 [ -f "$STATUSLINE_CONF" ] && . "$STATUSLINE_CONF" 2>/dev/null
 
 # 테마로 빈 항목 채우기 (사용자가 지정한 값은 건드리지 않습니다)
@@ -156,16 +157,212 @@ TMP="${TMP%/}"
 
 
 # ╔══════════════════════════════════════════════════════════════════╗
+# ║  3b. 명령 모드                                                    ║
+# ║      인자 없이 호출되면(=Claude Code 가 부를 때) 그냥 통과합니다. ║
+# ╚══════════════════════════════════════════════════════════════════╝
+
+case "${1:-}" in
+  --version|-v) printf 'A4P statusline %s\n' "$STATUSLINE_VERSION"; exit 0 ;;
+  --help|-h)
+    cat <<HELP
+A4P statusline ${STATUSLINE_VERSION} — Claude Code 상태줄
+
+사용법
+  statusline.sh              Claude Code 가 자동으로 호출합니다 (직접 실행할 일 없음)
+  statusline.sh --config     설정을 메뉴에서 켜고 끕니다
+  statusline.sh --doctor     문제 진단 (안 보일 때 이걸 먼저)
+  statusline.sh --preview    지금 설정으로 어떻게 보이는지 미리보기
+  statusline.sh --version    버전
+  statusline.sh --help       이 도움말
+
+설정 파일: ${STATUSLINE_CONF}
+HELP
+    exit 0 ;;
+  --dump-config)
+    # 지금 실제로 적용된 값 (테마까지 반영된 결과). --config 와 Claude 스킬이 씁니다.
+    for k in THEME SHOW_MODEL SHOW_CONTEXT SHOW_DIR SHOW_GIT SHOW_COST \
+             SHOW_RATE_5H SHOW_RATE_7D SHOW_RATE_MODEL SHOW_EFFORT \
+             TWO_LINES LINE2_ITEMS USE_EMOJI BAR_WIDTH SEP DIR_STYLE \
+             WARN_AT CRIT_AT ENABLE_ALERT ALERT_1 ALERT_2 ALERT_ACTION; do
+      eval "printf '%s=%s\n' \"\$k\" \"\${$k}\""
+    done
+    exit 0 ;;
+  --doctor|--config|--preview) STATUSLINE_MODE="${1#--}" ;;
+  "") STATUSLINE_MODE="render" ;;
+  *) printf '알 수 없는 옵션: %s  (--help 로 사용법을 보세요)\n' "$1"; exit 1 ;;
+esac
+
+
+# ╔══════════════════════════════════════════════════════════════════╗
 # ║  4. 입력 읽기                                                     ║
 # ╚══════════════════════════════════════════════════════════════════╝
 
 JQ=$(command -v jq || echo /usr/bin/jq)
-if [ ! -x "$JQ" ]; then
-  printf 'jq 없음 — 상태줄을 그릴 수 없습니다. --doctor 를 실행해 보세요.\n'
+if [ ! -x "$JQ" ] && [ "$STATUSLINE_MODE" = "render" ]; then
+  printf 'jq 없음 — 상태줄을 그릴 수 없습니다. statusline.sh --doctor 를 실행해 보세요.\n'
   exit 0
 fi
 
-input=$(cat)
+# 미리보기·진단용 가짜 payload (Claude Code 없이도 그려볼 수 있게)
+sample_payload() {
+  local now; now=$(date +%s)
+  cat <<JSON
+{"model":{"id":"claude-opus-5","display_name":"Opus 5 (1M context)"},
+ "workspace":{"current_dir":"$PWD","project_dir":"$PWD"},
+ "context_window":{"context_window_size":1000000,"used_percentage":23,
+                   "total_input_tokens":230000},
+ "cost":{"total_cost_usd":3.42},
+ "rate_limits":{"five_hour":{"used_percentage":9,"resets_at":$((now+16260))},
+                "seven_day":{"used_percentage":11,"resets_at":$((now+300000))}},
+ "effort":{"level":"high"},
+ "session_name":"미리보기"}
+JSON
+}
+
+# ── 진단 ─────────────────────────────────────────────────────────
+ok()   { printf '  \033[32m✅\033[0m %s\n' "$1"; }
+warn() { printf '  \033[33m⚠️\033[0m  %s\n' "$1"; }
+bad()  { printf '  \033[31m❌\033[0m %s\n' "$1"; DOCTOR_FAIL=1; }
+
+do_doctor() {
+  DOCTOR_FAIL=0
+  printf '\nA4P statusline %s — 진단\n\n' "$STATUSLINE_VERSION"
+
+  printf '[환경]\n'
+  ok "운영체제: $OS ($(uname -s 2>/dev/null))"
+  ok "bash ${BASH_VERSION%%(*}"
+
+  if [ -x "$JQ" ]; then
+    ok "jq 있음: $JQ ($("$JQ" --version 2>/dev/null))"
+  else
+    bad "jq 없음 — 상태줄을 그릴 수 없습니다"
+    case "$OS" in
+      mac)     printf '     ↳ macOS 15 미만입니다. 터미널에: brew install jq\n' ;;
+      windows) printf '     ↳ 터미널에: winget install jqlang.jq\n' ;;
+      *)       printf '     ↳ 터미널에: sudo apt install jq (또는 배포판 패키지 관리자)\n' ;;
+    esac
+  fi
+
+  printf '\n[Claude Code 연결]\n'
+  local settings="$HOME/.claude/settings.json"
+  if [ ! -d "$HOME/.claude" ]; then
+    bad "~/.claude 폴더가 없습니다 — Claude Code 를 한 번 실행해 주세요"
+  elif [ ! -f "$settings" ]; then
+    warn "settings.json 이 없습니다 — 설치 스크립트를 다시 실행해 주세요"
+  elif [ ! -x "$JQ" ]; then
+    warn "jq 가 없어 settings.json 을 확인하지 못했습니다"
+  elif ! "$JQ" -e . "$settings" >/dev/null 2>&1; then
+    bad "settings.json 이 올바른 JSON 이 아닙니다 — 직접 고치거나 백업본으로 되돌리세요"
+  else
+    local cmd; cmd=$("$JQ" -r '.statusLine.command // ""' "$settings" 2>/dev/null)
+    if [ -z "$cmd" ]; then
+      bad "settings.json 에 statusLine 설정이 없습니다 — 설치 스크립트를 실행하세요"
+    else
+      case "$cmd" in
+        *statusline.sh*) ok "statusLine 연결됨: $cmd" ;;
+        *) warn "statusLine 이 다른 것을 가리킵니다: $cmd" ;;
+      esac
+    fi
+  fi
+
+  printf '\n[설정]\n'
+  if [ -f "$STATUSLINE_CONF" ]; then
+    if bash -n "$STATUSLINE_CONF" 2>/dev/null; then
+      ok "설정 파일 정상: $STATUSLINE_CONF (테마 $THEME)"
+    else
+      bad "설정 파일에 문법 오류가 있습니다: $STATUSLINE_CONF"
+      printf '     ↳ 지금은 기본값으로 동작 중입니다. 아래 오류를 고치세요:\n'
+      bash -n "$STATUSLINE_CONF" 2>&1 | sed 's/^/       /'
+    fi
+  else
+    warn "설정 파일 없음 — 기본값(테마 $THEME)으로 동작합니다: $STATUSLINE_CONF"
+  fi
+  [ "$USE_EMOJI" = 1 ] && printf '     아이콘이 □ 로 깨져 보이면 설정에 USE_EMOJI=0 을 넣으세요\n'
+
+  printf '\n[미리보기]\n'
+  if [ -x "$JQ" ]; then
+    "$0" --preview | sed 's/^/  /'
+  else
+    printf '  (jq 가 없어 미리보기를 만들 수 없습니다)\n'
+  fi
+
+  printf '\n'
+  if [ "$DOCTOR_FAIL" = 1 ]; then
+    printf '❌ 문제가 있습니다. 위의 ❌ 항목을 먼저 해결하세요.\n\n'
+    return 1
+  fi
+  printf '✅ 이상 없습니다.\n\n'
+  return 0
+}
+
+# ── 설정 메뉴 ────────────────────────────────────────────────────
+conf_get() {  # $1 = 키 → 지금 적용된 값
+  "$0" --dump-config 2>/dev/null | sed -n "s/^$1=//p" | head -1
+}
+
+conf_set() {  # $1 = 키, $2 = 값 — 기존 줄만 고치고, 없으면 추가합니다(주석 보존)
+  local key="$1" val="$2" f="$STATUSLINE_CONF" tmp="${STATUSLINE_CONF}.tmp.$$"
+  [ -f "$f" ] || { printf '# Claude Code 상태줄 설정\n' > "$f"; }
+  if grep -qE "^[[:space:]]*${key}=" "$f" 2>/dev/null; then
+    awk -v k="$key" -v v="$val" 'BEGIN{d=0}
+      !d && $0 ~ "^[[:space:]]*" k "=" { print k "=\"" v "\""; d=1; next } {print}' "$f" > "$tmp"
+  elif grep -qE "^[[:space:]]*#[[:space:]]*${key}=" "$f" 2>/dev/null; then
+    awk -v k="$key" -v v="$val" 'BEGIN{d=0}
+      !d && $0 ~ "^[[:space:]]*#[[:space:]]*" k "=" { print k "=\"" v "\""; d=1; next } {print}' "$f" > "$tmp"
+  else
+    cp "$f" "$tmp" && printf '%s="%s"\n' "$key" "$val" >> "$tmp"
+  fi
+  mv "$tmp" "$f"
+}
+
+do_config() {
+  local keys="SHOW_MODEL SHOW_CONTEXT SHOW_DIR SHOW_GIT SHOW_COST SHOW_RATE_5H SHOW_RATE_7D SHOW_RATE_MODEL SHOW_EFFORT"
+  local names="모델명|컨텍스트 막대|현재 폴더|git 브랜치|세션 비용|5시간 한도|7일 한도|모델별 한도|사고 강도"
+  while :; do
+    printf '\n\033[1mA4P statusline — 설정\033[0m   (파일: %s)\n\n' "$STATUSLINE_CONF"
+    local i=1 k
+    for k in $keys; do
+      local nm; nm=$(printf '%s' "$names" | cut -d'|' -f$i)
+      if [ "$(conf_get "$k")" = "1" ]; then
+        printf '  %d) %-14s \033[32m켬\033[0m\n' "$i" "$nm"
+      else
+        printf '  %d) %-14s \033[90m끔\033[0m\n' "$i" "$nm"
+      fi
+      i=$((i+1))
+    done
+    printf '\n  t) 두 줄로 표시   %s\n' "$([ "$(conf_get TWO_LINES)" = 1 ] && printf '켬' || printf '끔')"
+    printf '  e) 이모지 사용    %s\n' "$([ "$(conf_get USE_EMOJI)" = 1 ] && printf '켬' || printf '끔')"
+    printf '  a) 컨텍스트 알림  %s\n' "$([ "$(conf_get ENABLE_ALERT)" = 1 ] && printf '켬' || printf '끔')"
+    printf '\n  q) 끝내기\n'
+    printf '\n\033[90m지금 이렇게 보입니다:\033[0m\n'
+    "$0" --preview 2>/dev/null | sed 's/^/  /'
+    printf '\n번호를 누르면 켜고 끕니다 > '
+
+    local ans; read -r ans || break
+    local key=""
+    case "$ans" in
+      q|Q|"") printf '\n저장했습니다: %s\n새 세션을 열면 반영됩니다.\n\n' "$STATUSLINE_CONF"; break ;;
+      t|T) key="TWO_LINES" ;;
+      e|E) key="USE_EMOJI" ;;
+      a|A) key="ENABLE_ALERT" ;;
+      [1-9]) key=$(printf '%s' "$keys" | cut -d' ' -f"$ans") ;;
+      *) printf '\n  ? 없는 항목입니다\n'; continue ;;
+    esac
+    [ -z "$key" ] && continue
+    if [ "$(conf_get "$key")" = "1" ]; then conf_set "$key" 0; else conf_set "$key" 1; fi
+  done
+}
+
+case "$STATUSLINE_MODE" in
+  doctor) do_doctor; exit $? ;;
+  config) do_config; exit 0 ;;
+esac
+
+if [ "$STATUSLINE_MODE" = "preview" ]; then
+  input=$(sample_payload)
+else
+  input=$(cat)
+fi
 
 # 디버그: ~/.claude/scripts/.statusline-debug 가 있으면 원본 payload 를 남깁니다
 [ -f "$HOME/.claude/scripts/.statusline-debug" ] && \
