@@ -51,7 +51,10 @@ payload() {  # 인자를 그대로 jq 에 넘깁니다 (없으면 그대로 출�
 JSON
 }
 
-conf() { printf '%s\n' "$@" > "$WORK/t.conf"; printf '%s' "$WORK/t.conf"; }
+# 호출할 때마다 새 파일. 카운터를 쓰면 $(conf ...) 가 서브셸이라 증가가 안 남으므로
+# mktemp 로 매번 고유 경로를 만듭니다.
+conf() { local f; f=$(mktemp "$WORK/conf.XXXXXX")
+         printf '%s\n' "$@" > "$f"; printf '%s' "$f"; }
 render() { STATUSLINE_CONF="$1" "$SL" | strip; }
 
 printf '\nA4P statusline 자동 검증\n'
@@ -147,7 +150,9 @@ wk() {  # $1 = 사용%, $2 = 경과% → 그 상황의 payload
 pc=$(conf 'THEME="full"')
 eq "기본 테마는 full"        "$("$SL" --dump-config | sed -n 's/^THEME=//p')" "full"
 eq "7일 한도에 막대 표시"    "$(wk 50 50 | render "$pc" | grep -c '│')" "1"
-eq "막대 길이 = BAR_WIDTH"   "$(wk 50 50 | render "$pc" | sed -n '2p' | sed 's/.*📅 //; s/ .*//' | grep -o '[▓░│]' | wc -l | tr -d ' ')" "10"
+# 칸 수는 ASCII 모드로 셉니다 (윈도우 Git Bash 는 로케일에 따라 UTF-8 을 바이트로 세어버림)
+ac=$(conf 'THEME="full"' 'USE_EMOJI=0')
+eq "막대 길이 = BAR_WIDTH"   "$(wk 50 50 | render "$ac" | sed -n '2p' | sed 's/.*7d //; s/ .*//' | tr -cd '#.|' | wc -c | tr -d ' ')" "10"
 eq "빠르면 ▲"               "$(wk 70 40 | render "$pc" | grep -c '70%▲')" "1"
 eq "느리면 ▼"               "$(wk 11 66 | render "$pc" | grep -c '11%▼')" "1"
 eq "정상이면 화살표 없음"    "$(wk 50 50 | render "$pc" | grep -c '50%[▲▼]')" "0"
@@ -257,6 +262,29 @@ eq "다른 키 보존"        "$(jq -r '.hooks | type' "$H/settings.json")" "obj
 eq "본체 파일은 남김"    "$([ -f "$H/scripts/statusline.sh" ] && echo y || echo n)" "y"
 eq "conf 는 남김"        "$([ -f "$H/statusline.conf" ] && echo y || echo n)" "y"
 eq "두 번 실행해도 안전" "$(CLAUDE_DIR="$H" bash "$UNINSTALL" --yes >/dev/null 2>&1; echo $?)" "0"
+
+# ── 9. 내 설정 → 배포 기본값 동기화 ──────────────────────────────
+group "9. 설정 동기화"
+SYNC="$ROOT/sync-my-config.sh"
+if [ -f "$SYNC" ]; then
+  eq "동기화 스크립트 문법" "$(bash -n "$SYNC" 2>/dev/null; echo $?)" "0"
+  # --check 는 절대 파일을 쓰지 않습니다 (배포본 해시로 확인)
+  before=$(cksum "$ROOT/statusline.conf.example" | cut -d' ' -f1)
+  same=$(sed 's|^#  Claude Code 상태줄 — 설정 파일|#  Claude Code 상태줄 — 내 설정|' \
+             "$ROOT/statusline.conf.example" > "$WORK/same.conf"; \
+         STATUSLINE_CONF="$WORK/same.conf" bash "$SYNC" --check >/dev/null 2>&1; echo $?)
+  eq "내용이 같으면 통과(0)" "$same" "0"
+  printf 'BAR_WIDTH=14\n' >> "$WORK/same.conf"
+  diffrc=$(STATUSLINE_CONF="$WORK/same.conf" bash "$SYNC" --check >/dev/null 2>&1; echo $?)
+  eq "달라지면 알림(1)" "$diffrc" "1"
+  printf 'SEP=" /Users/someone/x "\n' >> "$WORK/same.conf"
+  piirc=$(STATUSLINE_CONF="$WORK/same.conf" bash "$SYNC" --yes >/dev/null 2>&1; echo $?)
+  eq "치환 안 되는 개인정보는 차단(1)" "$piirc" "1"
+  after=$(cksum "$ROOT/statusline.conf.example" | cut -d' ' -f1)
+  eq "차단 시 배포본 무변경" "$after" "$before"
+else
+  pass "동기화 스크립트 없음 — 건너뜀"
+fi
 
 # ── 결과 ─────────────────────────────────────────────────────────
 printf '\n──────────────────────────────────────────\n'
