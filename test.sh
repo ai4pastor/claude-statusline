@@ -15,6 +15,7 @@ UNINSTALL="$ROOT/uninstall.sh"
 
 VERBOSE=0
 [ "${1:-}" = "-v" ] && VERBOSE=1
+vlog() { [ "$VERBOSE" = 1 ] && printf '      %s\n' "$1"; return 0; }
 
 WORK=$(mktemp -d) || { echo "임시 폴더 생성 실패"; exit 1; }
 cleanup() { [ -n "$WORK" ] && [ -d "$WORK" ] && rm -rf "$WORK"; }
@@ -55,6 +56,7 @@ render() { STATUSLINE_CONF="$1" "$SL" | strip; }
 
 printf '\nA4P statusline 자동 검증\n'
 printf '작업 폴더: %s\n' "$WORK"
+vlog "uname=$(uname -s) bash=$BASH_VERSION"
 
 # ── 0. 준비물 ────────────────────────────────────────────────────
 group "0. 준비물"
@@ -154,6 +156,21 @@ have=0
 for h in md5 md5sum cksum; do command -v "$h" >/dev/null 2>&1 && have=$((have+1)); done
 eq "해시 도구 최소 1개 존재" "$([ "$have" -ge 1 ] && echo y || echo n)" "y"
 
+# 윈도우 네이티브 jq 는 stdout 을 텍스트 모드로 열어 모든 줄에 \r 을 붙입니다.
+# 그대로 두면 "1000000\r" 이 되어 산술 계산이 전부 깨집니다. (2026-07-30 실제 발생)
+REALJQ=$(command -v jq)
+cat > "$FB/jq" <<EOF
+#!/bin/bash
+"$REALJQ" "\$@" | sed 's/\$/\r/'
+EOF
+chmod +x "$FB/jq"
+cc=$(conf 'THEME="full"')
+crlf_out=$(payload | PATH="$FB:$PATH" STATUSLINE_CONF="$cc" "$SL" 2>&1 | strip)
+eq "CRLF jq: 산술 오류 없음"   "$(printf '%s' "$crlf_out" | grep -c 'arithmetic')" "0"
+eq "CRLF jq: 모델명 표시됨"    "$(printf '%s' "$crlf_out" | grep -c 'Opus 5 (1M)')" "1"
+eq "CRLF jq: 컨텍스트 정상"    "$(printf '%s' "$crlf_out" | grep -o '23%' | head -1)" "23%"
+eq "CRLF jq: 한도 안 깨짐"     "$(printf '%s' "$crlf_out" | grep -c '🕐 9%')" "1"
+
 # ── 7. 설치 ──────────────────────────────────────────────────────
 group "7. 설치"
 H=$(newhome 1)
@@ -166,7 +183,8 @@ eq "신규 설치: 연결"   "$(jq -r '.statusLine.type' "$H/settings.json")" "c
 H=$(newhome 2)
 printf '{"model":"opus","statusLine":{"type":"command","command":"old"}}\n' > "$H/settings.json"
 CLAUDE_DIR="$H" bash "$INSTALL" --yes >/dev/null 2>&1
-eq "기존 설정: 백업 생성" "$(ls "$H" | grep -c 'settings.json.bak')" "1"
+nbak=0; for b in "$H"/settings.json.bak.*; do [ -f "$b" ] && nbak=$((nbak+1)); done
+eq "기존 설정: 백업 생성" "$nbak" "1"
 eq "기존 설정: 옛 값 보존" "$(jq -r '.statusLine.command' "$H"/settings.json.bak.*)" "old"
 eq "기존 설정: 다른 키 보존" "$(jq -r '.model' "$H/settings.json")" "opus"
 

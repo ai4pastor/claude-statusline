@@ -13,7 +13,7 @@
 #  지원: macOS · Linux · Windows(Git Bash / WSL)
 # ══════════════════════════════════════════════════════════════════════
 
-STATUSLINE_VERSION="1.0.0"
+STATUSLINE_VERSION="1.0.1"
 
 
 # ╔══════════════════════════════════════════════════════════════════╗
@@ -246,7 +246,7 @@ do_doctor() {
   printf '\n[Claude Code 연결]\n'
   local settings="$HOME/.claude/settings.json"
   if [ ! -d "$HOME/.claude" ]; then
-    bad "~/.claude 폴더가 없습니다 — Claude Code 를 한 번 실행해 주세요"
+    bad "$HOME/.claude 폴더가 없습니다 — Claude Code 를 한 번 실행해 주세요"
   elif [ ! -f "$settings" ]; then
     warn "settings.json 이 없습니다 — 설치 스크립트를 다시 실행해 주세요"
   elif [ ! -x "$JQ" ]; then
@@ -254,7 +254,7 @@ do_doctor() {
   elif ! "$JQ" -e . "$settings" >/dev/null 2>&1; then
     bad "settings.json 이 올바른 JSON 이 아닙니다 — 직접 고치거나 백업본으로 되돌리세요"
   else
-    local cmd; cmd=$("$JQ" -r '.statusLine.command // ""' "$settings" 2>/dev/null)
+    local cmd; cmd=$("$JQ" -r '.statusLine.command // ""' "$settings" 2>/dev/null | tr -d '\r')
     if [ -z "$cmd" ]; then
       bad "settings.json 에 statusLine 설정이 없습니다 — 설치 스크립트를 실행하세요"
     else
@@ -373,7 +373,9 @@ fi
 # (탭 구분 + read 는 빈 값이 있을 때 칸이 밀리므로 쓰지 않습니다)
 F=()
 while IFS= read -r __line; do
-  F[${#F[@]}]="$__line"
+  # 윈도우 네이티브 jq 는 줄 끝에 \r 을 붙입니다. 그대로 두면 "1000000\r" 이 되어
+  # 산술 계산이 전부 깨집니다. 여기서 한 번 걷어냅니다.
+  F[${#F[@]}]="${__line%$'\r'}"
 done < <(printf '%s' "$input" | "$JQ" -r '[
   (.model.display_name // .model.id // "model"),
   (.context_window.context_window_size // 0),
@@ -578,7 +580,7 @@ if [ "$ENABLE_ALERT" = 1 ] && [ -n "$TRANSCRIPT" ] && [ "${CTX_SIZE:-0}" -gt 0 ]
   if [ -z "$title" ] && [ -n "$SESSION_ID" ]; then
     for src in "$HOME/.claude/session-names.json" "$HOME/.claude/session-previews.json"; do
       [ -n "$title" ] && break
-      [ -f "$src" ] && title=$("$JQ" -r --arg id "$SESSION_ID" '.[$id] // ""' "$src" 2>/dev/null)
+      [ -f "$src" ] && title=$("$JQ" -r --arg id "$SESSION_ID" '.[$id] // ""' "$src" 2>/dev/null | tr -d '\r')
     done
   fi
   [ -z "$title" ] && title=$(basename "$PROJECT_DIR")

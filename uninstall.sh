@@ -36,7 +36,7 @@ JQ=$(command -v jq || echo /usr/bin/jq)
 [ -f "$SETTINGS" ] && "$JQ" -e . "$SETTINGS" >/dev/null 2>&1 || \
   die "settings.json 이 없거나 올바른 JSON 이 아닙니다: $SETTINGS"
 
-CUR=$("$JQ" -r '.statusLine.command // ""' "$SETTINGS" 2>/dev/null)
+CUR=$("$JQ" -r '.statusLine.command // ""' "$SETTINGS" 2>/dev/null | tr -d '\r')
 if [ -z "$CUR" ]; then
   warn "settings.json 에 statusLine 이 없습니다 — 이미 되돌려진 상태입니다"
   printf '\n'
@@ -59,7 +59,7 @@ cp "$SETTINGS" "$SETTINGS.bak.$STAMP" || die "백업에 실패해 중단했습�
 ok "백업: $SETTINGS.bak.$STAMP"
 
 TMPJ="${SETTINGS}.new.$$"
-if "$JQ" --indent 2 'del(.statusLine)' "$SETTINGS" > "$TMPJ" 2>/dev/null && \
+if "$JQ" --indent 2 'del(.statusLine)' "$SETTINGS" 2>/dev/null | tr -d '\r' > "$TMPJ" && \
    "$JQ" -e . "$TMPJ" >/dev/null 2>&1; then
   mv "$TMPJ" "$SETTINGS"
   ok "statusLine 설정을 지웠습니다"

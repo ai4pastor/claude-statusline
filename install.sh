@@ -114,7 +114,7 @@ else
 fi
 
 bash -n "$SRC_SH" 2>/dev/null || die "받은 파일이 손상되었습니다. 다시 시도해 주세요."
-VER=$(bash "$SRC_SH" --version 2>/dev/null | awk '{print $3}')
+VER=$(bash "$SRC_SH" --version 2>/dev/null | tr -d '\r' | awk '{print $3}')
 ok "버전 ${VER:-?} 확인"
 
 # ── 3. 기존 설정 점검 ────────────────────────────────────────────
@@ -125,7 +125,7 @@ if [ -f "$SETTINGS" ]; then
     die "settings.json 이 올바른 JSON 이 아닙니다. 이 파일을 먼저 고친 뒤 다시 실행해 주세요:
      $SETTINGS"
   ok "settings.json 정상"
-  OLD=$("$JQ" -r '.statusLine.command // ""' "$SETTINGS" 2>/dev/null)
+  OLD=$("$JQ" -r '.statusLine.command // ""' "$SETTINGS" 2>/dev/null | tr -d '\r')
   if [ -n "$OLD" ]; then
     warn "이미 상태줄이 설정되어 있습니다:"
     printf '       %s\n' "$(printf '%s' "$OLD" | cut -c1-70)"
@@ -196,7 +196,7 @@ case "$TARGET" in "$HOME"/*) CMD_PATH="~${TARGET#"$HOME"}" ;; esac
 
 TMPJ="${SETTINGS}.new.$$"
 if "$JQ" --indent 2 --arg cmd "$CMD_PATH" '.statusLine = {type:"command", command:$cmd}' \
-     "$SETTINGS" > "$TMPJ" 2>/dev/null && "$JQ" -e . "$TMPJ" >/dev/null 2>&1; then
+     "$SETTINGS" 2>/dev/null | tr -d '\r' > "$TMPJ" && "$JQ" -e . "$TMPJ" >/dev/null 2>&1; then
   mv "$TMPJ" "$SETTINGS"
   ok "settings.json 에 상태줄 연결 완료"
 else
