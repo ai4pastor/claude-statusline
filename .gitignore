@@ -1,0 +1,4 @@
+# 작업 메모·임시 파일
+*.local
+.DS_Store
+statusline-payload.json

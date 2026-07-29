@@ -1,0 +1,43 @@
+# ══════════════════════════════════════════════════════════════════
+#  Claude Code 상태줄 — 설정 파일
+#  이 파일만 고치면 됩니다. 본체(statusline.sh)는 건드리지 마세요.
+#  본체를 업데이트해도 이 파일은 그대로 유지됩니다.
+#
+#  고친 뒤 새 세션을 열면 반영됩니다.
+# ══════════════════════════════════════════════════════════════════
+
+# 테마: simple(기본) / full(전부) / minimal(모델+컨텍스트만)
+THEME="simple"
+
+# 컨텍스트 80·90% 알림에서 안내할 명령
+ALERT_ACTION="/compact"
+
+
+# ── 아래는 필요할 때만 주석을 풀어 쓰세요 ─────────────────────────
+# 개별 항목을 켜고 끄면 THEME 보다 우선합니다.
+
+# SHOW_MODEL=1        # 모델명            Opus 5 (1M)
+# SHOW_CONTEXT=1      # 컨텍스트 막대+%   ▓▓░░░░░░░░ 23%
+# SHOW_DIR=1          # 현재 폴더         📁 claude-statusline
+# SHOW_GIT=1          # git 브랜치        ⎇ main
+# SHOW_COST=1         # 세션 비용         💰 $3.42
+# SHOW_RATE_5H=1      # 5시간 한도        🕐 9% → 4h51m
+# SHOW_RATE_7D=1      # 7일 한도          📅 11% → 08-01
+# SHOW_RATE_MODEL=1   # 모델별 한도       🧠 opus 4% → 08-03
+# SHOW_EFFORT=1       # 사고 강도         🖋 xhigh
+
+# TWO_LINES=1         # 1 = 두 줄 / 0 = 한 줄
+# LINE2_ITEMS="cost rate5h rate7d ratemodel effort"
+#   ↑ 아랫줄로 내릴 항목. 쓸 수 있는 이름:
+#     model  context  dir  git  cost  rate5h  rate7d  ratemodel  effort
+
+# USE_EMOJI=1         # 📁 같은 아이콘이 □ 로 깨지면 0
+# BAR_WIDTH=10        # 막대 칸 수
+# SEP=" · "           # 항목 구분자
+# DIR_STYLE="base"    # base = 폴더명만 / full = 전체 경로
+# WARN_AT=60          # 이 % 넘으면 노랑
+# CRIT_AT=80          # 이 % 넘으면 빨강
+
+# ENABLE_ALERT=1      # 0 이면 알림 끔
+# ALERT_1=80
+# ALERT_2=90
