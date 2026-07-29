@@ -82,7 +82,7 @@ eq "--version 형식" "$("$SL" --version | cut -d' ' -f1-2)" "A4P statusline"
 eq "--help 종료코드" "$("$SL" --help >/dev/null 2>&1; echo $?)" "0"
 eq "알 수 없는 옵션 → 1" "$("$SL" --nope >/dev/null 2>&1; echo $?)" "1"
 eq "--preview 출력 있음" "$([ -n "$("$SL" --preview 2>/dev/null)" ] && echo y || echo n)" "y"
-eq "--dump-config 키 개수" "$("$SL" --dump-config | wc -l | tr -d ' ')" "22"
+eq "--dump-config 키 개수" "$("$SL" --dump-config | wc -l | tr -d ' ')" "24"
 
 # ── 3. 입력 방어 ─────────────────────────────────────────────────
 group "3. 입력 방어"
@@ -131,10 +131,36 @@ eq "비용 없으면 생략" "$(payload 'del(.cost)' | render "$c" | grep -c '\$
 eq "5시간 한도"   "$(payload | render "$c" | grep -o '🕐 9%' | head -1)" "🕐 9%"
 eq "used_percentage 없으면 토큰으로 계산" \
    "$(payload 'del(.context_window.used_percentage)' | render "$c" | grep -o '23%' | head -1)" "23%"
+# ratemodel 은 기본이 막대 표시라 "🧠 fable ▓▓▓▓▓▓│░░░ 63%" 형태입니다
 eq "모델별 한도 자동 인식" \
-   "$(payload '.rate_limits.seven_day_fable={used_percentage:63,resets_at:(now+400000|floor)}' | render "$c" | grep -c '🧠 fable 63%')" "1"
+   "$(payload '.rate_limits.seven_day_fable={used_percentage:63,resets_at:(now+400000|floor)}' | render "$c" | grep -c '🧠 fable .*63%')" "1"
 eq "모델별 한도 없으면 미표시" "$(payload | render "$c" | grep -c '🧠')" "0"
 eq "모델명 중복 제거" "$(payload | render "$c" | grep -c 'Opus 5 (1M)')" "1"
+
+# ── 5b. 한도 막대 + 속도 마커 ────────────────────────────────────
+group "5b. 속도 마커"
+NOW=$(date +%s); WK=604800
+wk() {  # $1 = 사용%, $2 = 경과% → 그 상황의 payload
+  payload --argjson p "$1" --argjson r "$((NOW + WK - (WK * $2 / 100)))" \
+          '.rate_limits.seven_day={used_percentage:$p,resets_at:$r}'
+}
+pc=$(conf 'THEME="full"')
+eq "기본 테마는 full"        "$("$SL" --dump-config | sed -n 's/^THEME=//p')" "full"
+eq "7일 한도에 막대 표시"    "$(wk 50 50 | render "$pc" | grep -c '│')" "1"
+eq "막대 길이 = BAR_WIDTH"   "$(wk 50 50 | render "$pc" | sed -n '2p' | sed 's/.*📅 //; s/ .*//' | grep -o '[▓░│]' | wc -l | tr -d ' ')" "10"
+eq "빠르면 ▲"               "$(wk 70 40 | render "$pc" | grep -c '70%▲')" "1"
+eq "느리면 ▼"               "$(wk 11 66 | render "$pc" | grep -c '11%▼')" "1"
+eq "정상이면 화살표 없음"    "$(wk 50 50 | render "$pc" | grep -c '50%[▲▼]')" "0"
+eq "절대치 낮아도 빠르면 노랑" "$(wk 30 10 | STATUSLINE_CONF="$pc" "$SL" | grep -c '38;5;227m📅')" "1"
+eq "정상 속도는 초록"        "$(wk 50 50 | STATUSLINE_CONF="$pc" "$SL" | grep -c '38;5;155m📅')" "1"
+eq "5시간은 글자 유지"       "$(wk 50 50 | render "$pc" | grep -c '🕐 9% →')" "1"
+pc=$(conf 'THEME="full"' 'PACE_BAR="rate5h rate7d"')
+eq "PACE_BAR 에 넣으면 5시간도 막대" "$(wk 50 50 | render "$pc" | grep -c '🕐 [▓░│]*')" "1"
+pc=$(conf 'THEME="full"' 'USE_EMOJI=0')
+eq "이모지 끄면 마커도 ASCII" "$(wk 70 40 | render "$pc" | grep -c '7d [#.|]* 70%\^')" "1"
+pc=$(conf 'THEME="full"')
+eq "리셋 시각 지났으면 마커 없음" \
+   "$(payload --argjson r "$((NOW-100))" '.rate_limits.seven_day={used_percentage:50,resets_at:$r}' | render "$pc" | grep -c '│')" "0"
 
 # ── 6. 플랫폼 이식성 ─────────────────────────────────────────────
 group "6. 플랫폼 이식성"

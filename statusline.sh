@@ -13,7 +13,7 @@
 #  지원: macOS · Linux · Windows(Git Bash / WSL)
 # ══════════════════════════════════════════════════════════════════════
 
-STATUSLINE_VERSION="1.0.1"
+STATUSLINE_VERSION="1.1.0"
 
 
 # ╔══════════════════════════════════════════════════════════════════╗
@@ -22,8 +22,8 @@ STATUSLINE_VERSION="1.0.1"
 # ║     ~/.claude/statusline.conf 에서 지정하면 그쪽이 항상 이깁니다. ║
 # ╚══════════════════════════════════════════════════════════════════╝
 
-# 테마: simple = 꼭 필요한 것만 / full = 전부 / minimal = 모델+컨텍스트만
-THEME="simple"
+# 테마: full = 전부(기본) / simple = 꼭 필요한 것만 / minimal = 모델+컨텍스트만
+THEME="full"
 
 # 표시 항목 (빈 값이면 THEME 이 결정, 1=켬 0=끔)
 SHOW_MODEL=""
@@ -39,6 +39,12 @@ SHOW_EFFORT=""
 # 줄 나누기
 TWO_LINES=""          # 빈 값이면 THEME 이 결정
 LINE2_ITEMS="cost rate5h rate7d ratemodel effort"
+
+# 한도를 "막대 + 속도 마커" 로 볼 항목 (나머지는 "9% → 4h31m" 글자로)
+#   막대 안의 │ 는 "지금쯤이면 여기까지 써도 되는 위치"(경과 시간)입니다.
+#   채운 칸이 │ 를 넘어섰다 = 예산보다 빨리 쓰는 중.
+PACE_BAR="rate7d ratemodel"
+PACE_TOL=10           # 경과보다 이 %p 이상 앞서면 '빠름'(▲), 뒤지면 '여유'(▼)
 
 # 이모지 (터미널 폰트에 따라 □ 로 깨지면 0 으로)
 USE_EMOJI=1
@@ -98,10 +104,12 @@ TWO_LINES="${TWO_LINES:-$t_2l}"
 # 아이콘 — 이모지를 끄면 글자로 대체합니다
 if [ "$USE_EMOJI" = 1 ]; then
   I_DIR="📁 " I_GIT="⎇ " I_COST="💰 " I_5H="🕐 " I_7D="📅 " I_LIMIT="🧠 " I_FX="🖋 "
-  BAR_FULL="${BAR_FULL:-▓}" BAR_EMPTY="${BAR_EMPTY:-░}"
+  I_FAST="▲" I_SLOW="▼"
+  BAR_FULL="${BAR_FULL:-▓}" BAR_EMPTY="${BAR_EMPTY:-░}" BAR_MARK="${BAR_MARK:-│}"
 else
   I_DIR="" I_GIT="git:" I_COST="" I_5H="5h " I_7D="7d " I_LIMIT="" I_FX="fx "
-  BAR_FULL="${BAR_FULL:-#}" BAR_EMPTY="${BAR_EMPTY:-.}"
+  I_FAST="^" I_SLOW="v"
+  BAR_FULL="${BAR_FULL:-#}" BAR_EMPTY="${BAR_EMPTY:-.}" BAR_MARK="${BAR_MARK:-|}"
 fi
 
 
@@ -183,6 +191,7 @@ HELP
     for k in THEME SHOW_MODEL SHOW_CONTEXT SHOW_DIR SHOW_GIT SHOW_COST \
              SHOW_RATE_5H SHOW_RATE_7D SHOW_RATE_MODEL SHOW_EFFORT \
              TWO_LINES LINE2_ITEMS USE_EMOJI BAR_WIDTH SEP DIR_STYLE \
+             PACE_BAR PACE_TOL \
              WARN_AT CRIT_AT ENABLE_ALERT ALERT_1 ALERT_2 ALERT_ACTION; do
       eval "printf '%s=%s\n' \"\$k\" \"\${$k}\""
     done
@@ -450,6 +459,66 @@ fmt_short() {  # $1 = 초 → "4h31m" / "15m"
   if [ "$h" -gt 0 ]; then printf '%dh%dm' "$h" "$m"; else printf '%dm' "$m"; fi
 }
 
+draw_bar_marked() {  # $1 = 채울 %, $2 = 마커 위치 % (음수면 마커 없음)
+  local pct=$1 mark=$2 filled mi i out=""
+  [ "$pct" -gt 100 ] && pct=100; [ "$pct" -lt 0 ] && pct=0
+  filled=$(( pct * BAR_WIDTH / 100 ))
+  mi=-1
+  if [ "$mark" -ge 0 ]; then
+    mi=$(( mark * BAR_WIDTH / 100 ))
+    [ "$mi" -ge "$BAR_WIDTH" ] && mi=$(( BAR_WIDTH - 1 ))
+  fi
+  for ((i=0; i<BAR_WIDTH; i++)); do
+    if   [ "$i" -eq "$mi" ];     then out="${out}${BAR_MARK}"
+    elif [ "$i" -lt "$filled" ]; then out="${out}${BAR_FULL}"
+    else                              out="${out}${BAR_EMPTY}"; fi
+  done
+  printf '%s' "$out"
+}
+
+window_of() {  # $1 = 한도 키 → 그 한도의 주기(초). 모르면 0
+  case "$1" in
+    five_hour*) printf 18000 ;;
+    seven_day*) printf 604800 ;;
+    *)          printf 0 ;;
+  esac
+}
+
+render_rate() {  # $1=항목키 $2=아이콘 $3=% $4=리셋epoch $5=주기(초) $6=이름표
+  local key="$1" icon="$2" label="${6:-}" r left expected=-1 d seg col
+  r=$(printf '%.0f' "$3" 2>/dev/null || echo 0)
+  left=$(secs_left "$4")
+  # 경과 비율 = (주기 - 남은시간) / 주기.  창이 이미 끝났거나 주기를 모르면 마커 없음
+  if [ "$5" -gt 0 ] && [ "$left" -gt 0 ]; then
+    expected=$(( ($5 - left) * 100 / $5 ))
+    [ "$expected" -lt 0 ] && expected=0
+    [ "$expected" -gt 100 ] && expected=100
+  fi
+
+  col=$(pct_color "$r")
+  d=0
+  [ "$expected" -ge 0 ] && d=$(( r - expected ))
+  # 절대치가 아직 안전해도 '경과보다 많이 앞섰으면' 노랑으로 알립니다
+  if [ "$expected" -ge 0 ] && [ "$d" -ge "$PACE_TOL" ] && [ "$r" -lt "$CRIT_AT" ]; then
+    col="$C_BAR_WARN"
+  fi
+
+  case " $PACE_BAR " in
+    *" $key "*)
+      seg="${icon}${label}$(draw_bar_marked "$r" "$expected") ${r}%"
+      if [ "$expected" -ge 0 ]; then
+        if   [ "$d" -ge "$PACE_TOL" ];            then seg="${seg}${I_FAST}"
+        elif [ "$d" -le $(( 0 - PACE_TOL )) ];    then seg="${seg}${I_SLOW}"; fi
+      fi
+      ;;
+    *)
+      seg="${icon}${label}${r}%"
+      [ "$left" -gt 0 ] && seg="${seg} → $(fmt_short "$left")"
+      ;;
+  esac
+  printf '%s%s%s' "$col" "$seg" "$C_OFF"
+}
+
 add() {  # $1 = 항목 키, $2 = 내용 → LINE2_ITEMS 에 있으면 아랫줄로
   if [ "$TWO_LINES" = 1 ]; then
     case " $LINE2_ITEMS " in
@@ -510,22 +579,12 @@ fi
 
 # 6. 5시간 한도
 if [ "$SHOW_RATE_5H" = 1 ] && [ -n "$R5_PCT" ]; then
-  r=$(printf '%.0f' "$R5_PCT" 2>/dev/null || echo 0)
-  seg="${I_5H}${r}%"
-  left=$(secs_left "$R5_RESET")
-  [ "$left" -gt 0 ] && seg="${seg} → $(fmt_short "$left")"
-  add rate5h "$(pct_color "$r")${seg}${C_OFF}"
+  add rate5h "$(render_rate rate5h "$I_5H" "$R5_PCT" "$R5_RESET" "$(window_of five_hour)")"
 fi
 
 # 7. 7일 한도
 if [ "$SHOW_RATE_7D" = 1 ] && [ -n "$R7_PCT" ]; then
-  r=$(printf '%.0f' "$R7_PCT" 2>/dev/null || echo 0)
-  seg="${I_7D}${r}%"
-  if [ -n "$R7_RESET" ]; then
-    e=$(printf '%.0f' "$R7_RESET" 2>/dev/null || echo 0)
-    [ "$e" -gt 0 ] && seg="${seg} → $(fmt_date "$e" '%m-%d')"
-  fi
-  add rate7d "$(pct_color "$r")${seg}${C_OFF}"
+  add rate7d "$(render_rate rate7d "$I_7D" "$R7_PCT" "$R7_RESET" "$(window_of seven_day)")"
 fi
 
 # 8. 모델별 한도 (seven_day_opus 등) — payload 에 있을 때만
@@ -536,17 +595,8 @@ if [ "$SHOW_RATE_MODEL" = 1 ] && [ -n "$RATE_EXTRA" ]; then
     key="${entry%%|*}"; rest="${entry#*|}"
     pct="${rest%%|*}"; reset="${rest#*|}"
     [ -z "$pct" ] && { IFS=';'; continue; }
-    r=$(printf '%.0f' "$pct" 2>/dev/null || echo 0)
     # seven_day_opus → opus, seven_day_fable → fable (키 이름을 몰라도 됩니다)
-    seg="${I_LIMIT}${key##*_} ${r}%"
-    left=$(secs_left "$reset")
-    if [ "$left" -gt 86400 ]; then
-      e=$(printf '%.0f' "$reset" 2>/dev/null || echo 0)
-      seg="${seg} → $(fmt_date "$e" '%m-%d')"
-    elif [ "$left" -gt 0 ]; then
-      seg="${seg} → $(fmt_short "$left")"
-    fi
-    add ratemodel "$(pct_color "$r")${seg}${C_OFF}"
+    add ratemodel "$(render_rate ratemodel "$I_LIMIT" "$pct" "$reset" "$(window_of "$key")" "${key##*_} ")"
     IFS=';'
   done
   IFS="$OLD_IFS"
