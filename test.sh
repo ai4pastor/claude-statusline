@@ -1,0 +1,225 @@
+#!/bin/bash
+# ══════════════════════════════════════════════════════════════════════
+#  A4P statusline — 자동 검증
+#
+#  실제 ~/.claude 는 절대 건드리지 않습니다. 전부 임시 폴더에서 돌립니다.
+#
+#  사용법:  bash test.sh          (실패가 하나라도 있으면 종료코드 1)
+#           bash test.sh -v       실패 상세 출력
+# ══════════════════════════════════════════════════════════════════════
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)
+SL="$ROOT/statusline.sh"
+INSTALL="$ROOT/install.sh"
+UNINSTALL="$ROOT/uninstall.sh"
+
+VERBOSE=0
+[ "${1:-}" = "-v" ] && VERBOSE=1
+
+WORK=$(mktemp -d) || { echo "임시 폴더 생성 실패"; exit 1; }
+cleanup() { [ -n "$WORK" ] && [ -d "$WORK" ] && rm -rf "$WORK"; }
+trap cleanup EXIT
+
+PASS=0; FAIL=0; N=0
+pass() { N=$((N+1)); PASS=$((PASS+1)); printf '  \033[32m✓\033[0m %s\n' "$1"; }
+fail() { N=$((N+1)); FAIL=$((FAIL+1)); printf '  \033[31m✗\033[0m %s\n' "$1"
+         [ -n "${2:-}" ] && printf '      %s\n' "$2"; }
+eq()   { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "기대[$3] 실제[$2]"; fi; }
+group(){ printf '\n\033[1m%s\033[0m\n' "$1"; }
+
+strip() { sed $'s/\033\[[0-9;]*m//g'; }
+newhome() { local d="$WORK/h$1/.claude"; mkdir -p "$d"; printf '%s' "$d"; }
+
+payload() {  # 인자를 그대로 jq 에 넘깁니다 (없으면 그대로 출력)
+  local now; now=$(date +%s)
+  [ "$#" -eq 0 ] && set -- '.'
+  cat <<JSON | jq -c "$@"
+{"model":{"id":"claude-opus-5","display_name":"Opus 5 (1M context)"},
+ "workspace":{"current_dir":"$WORK","project_dir":"$WORK"},
+ "context_window":{"context_window_size":1000000,"used_percentage":23,
+                   "total_input_tokens":230000,
+                   "current_usage":{"cache_read_input_tokens":200000,
+                                    "cache_creation_input_tokens":20000,
+                                    "input_tokens":10000}},
+ "cost":{"total_cost_usd":3.42},
+ "rate_limits":{"five_hour":{"used_percentage":9,"resets_at":$((now+16260))},
+                "seven_day":{"used_percentage":11,"resets_at":$((now+300000))}},
+ "effort":{"level":"high"},
+ "transcript_path":"",
+ "session_name":"test"}
+JSON
+}
+
+conf() { printf '%s\n' "$@" > "$WORK/t.conf"; printf '%s' "$WORK/t.conf"; }
+render() { STATUSLINE_CONF="$1" "$SL" | strip; }
+
+printf '\nA4P statusline 자동 검증\n'
+printf '작업 폴더: %s\n' "$WORK"
+
+# ── 0. 준비물 ────────────────────────────────────────────────────
+group "0. 준비물"
+if command -v jq >/dev/null 2>&1; then pass "jq 있음 ($(jq --version))"
+else fail "jq 없음 — 이 테스트는 jq 가 필요합니다"; printf '\n실패 1건\n'; exit 1; fi
+eq "statusline.sh 존재" "$([ -f "$SL" ] && echo y || echo n)" "y"
+
+# ── 1. bash 3.2 호환 (macOS 기본 bash) ───────────────────────────
+group "1. bash 3.2 호환"
+for f in "$SL" "$INSTALL" "$UNINSTALL" "$ROOT/test.sh"; do
+  n=$(basename "$f")
+  if bash -n "$f" 2>/dev/null; then pass "$n 문법"; else fail "$n 문법"; fi
+done
+if grep -nE '^\s*(mapfile|readarray)\b|declare -A' "$SL" "$INSTALL" "$UNINSTALL" >/dev/null 2>&1; then
+  fail "bash4 전용 문법 사용됨" "$(grep -nE '^\s*(mapfile|readarray)\b|declare -A' "$SL" "$INSTALL" "$UNINSTALL")"
+else
+  pass "bash4 전용 문법(mapfile/declare -A) 없음"
+fi
+
+# ── 2. 명령 모드 ─────────────────────────────────────────────────
+group "2. 명령 모드"
+eq "--version 형식" "$("$SL" --version | cut -d' ' -f1-2)" "A4P statusline"
+eq "--help 종료코드" "$("$SL" --help >/dev/null 2>&1; echo $?)" "0"
+eq "알 수 없는 옵션 → 1" "$("$SL" --nope >/dev/null 2>&1; echo $?)" "1"
+eq "--preview 출력 있음" "$([ -n "$("$SL" --preview 2>/dev/null)" ] && echo y || echo n)" "y"
+eq "--dump-config 키 개수" "$("$SL" --dump-config | wc -l | tr -d ' ')" "22"
+
+# ── 3. 입력 방어 ─────────────────────────────────────────────────
+group "3. 입력 방어"
+eq "깨진 JSON → 종료 0"  "$(printf 'not json' | "$SL" >/dev/null 2>&1; echo $?)" "0"
+eq "빈 입력 → 종료 0"    "$(printf '' | "$SL" >/dev/null 2>&1; echo $?)" "0"
+eq "깨진 JSON → 출력 없음" "$(printf 'not json' | "$SL" 2>/dev/null | wc -l | tr -d ' ')" "0"
+out=$(printf '{"model":{"display_name":"Sonnet 5"},"workspace":{"current_dir":"/tmp"}}' | "$SL" | strip)
+eq "최소 payload 렌더" "$([ -n "$out" ] && echo y || echo n)" "y"
+
+# ── 4. 설정 계층 ─────────────────────────────────────────────────
+group "4. 설정 계층"
+c=$(conf 'THEME="full"')
+eq "THEME=full → 두 줄"  "$(payload | render "$c" | wc -l | tr -d ' ')" "2"
+c=$(conf 'THEME="minimal"')
+eq "THEME=minimal → 한 줄" "$(payload | render "$c" | wc -l | tr -d ' ')" "1"
+eq "THEME=minimal → 폴더 없음" "$(payload | render "$c" | grep -c '📁')" "0"
+c=$(conf 'THEME="full"' 'SHOW_COST=0')
+eq "개별설정이 full 을 이김" "$(payload | render "$c" | grep -c '💰')" "0"
+c=$(conf 'THEME="simple"' 'SHOW_COST=1')
+eq "개별설정이 simple 을 이김" "$(payload | render "$c" | grep -c '💰')" "1"
+c=$(conf 'THEME="full"' 'USE_EMOJI=0')
+eq "USE_EMOJI=0 → 이모지 없음" "$(payload | render "$c" | grep -c '📁\|💰\|🕐')" "0"
+eq "USE_EMOJI=0 → 글자 대체"   "$(payload | render "$c" | grep -c '5h ')" "1"
+# git 브랜치는 현재 폴더가 git 저장소일 때만 (CI 체크아웃 포함)
+if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  gc=$(conf 'THEME="full"')
+  eq "git 저장소에서 브랜치 표시" \
+     "$(payload --arg d "$ROOT" '.workspace.current_dir=$d' | render "$gc" | grep -c '⎇')" "1"
+  gc=$(conf 'THEME="full"' 'USE_EMOJI=0')
+  eq "이모지 끄면 브랜치도 글자로" \
+     "$(payload --arg d "$ROOT" '.workspace.current_dir=$d' | render "$gc" | grep -c 'git:')" "1"
+else
+  pass "git 브랜치 검사 건너뜀 (저장소 아님)"
+fi
+printf 'THEME="full\nif then ((\n' > "$WORK/broken.conf"
+eq "깨진 conf → 죽지 않음" "$(payload | STATUSLINE_CONF="$WORK/broken.conf" "$SL" >/dev/null 2>&1; echo $?)" "0"
+c=$(conf 'THEME="full"' 'TWO_LINES=1' 'LINE2_ITEMS="cost"' 'SHOW_COST=0')
+eq "아랫줄 항목 없으면 한 줄" "$(payload | render "$c" | wc -l | tr -d ' ')" "1"
+
+# ── 5. 값 정확성 (칸 밀림 회귀) ──────────────────────────────────
+group "5. 값 정확성"
+c=$(conf 'THEME="full"')
+eq "컨텍스트 %"   "$(payload | render "$c" | grep -o '23%' | head -1)" "23%"
+eq "비용 표기"    "$(payload | render "$c" | grep -o '\$3\.42' | head -1)" '$3.42'
+eq "비용 없으면 생략" "$(payload 'del(.cost)' | render "$c" | grep -c '\$')" "0"
+eq "5시간 한도"   "$(payload | render "$c" | grep -o '🕐 9%' | head -1)" "🕐 9%"
+eq "used_percentage 없으면 토큰으로 계산" \
+   "$(payload 'del(.context_window.used_percentage)' | render "$c" | grep -o '23%' | head -1)" "23%"
+eq "모델별 한도 자동 인식" \
+   "$(payload '.rate_limits.seven_day_fable={used_percentage:63,resets_at:(now+400000|floor)}' | render "$c" | grep -c '🧠 fable 63%')" "1"
+eq "모델별 한도 없으면 미표시" "$(payload | render "$c" | grep -c '🧠')" "0"
+eq "모델명 중복 제거" "$(payload | render "$c" | grep -c 'Opus 5 (1M)')" "1"
+
+# ── 6. 플랫폼 이식성 ─────────────────────────────────────────────
+group "6. 플랫폼 이식성"
+FB="$WORK/fakebin"; mkdir -p "$FB"
+cat > "$FB/date" <<'EOF'
+#!/bin/bash
+if [ "$1" = "-r" ]; then echo "date: no such file" >&2; exit 1; fi
+if [ "$1" = "-d" ]; then v="${2#@}"; shift 2; exec /bin/date -r "$v" "$@" 2>/dev/null; fi
+exec /bin/date "$@"
+EOF
+chmod +x "$FB/date"
+if [ -x /bin/date ] && /bin/date -r 0 '+%Y' >/dev/null 2>&1; then
+  got=$(payload | PATH="$FB:$PATH" STATUSLINE_CONF="$c" "$SL" | strip | grep -c '📅')
+  eq "GNU date 환경에서 날짜 렌더" "$got" "1"
+else
+  pass "GNU date 시뮬레이션 건너뜀 (이 환경은 이미 GNU date)"
+fi
+have=0
+for h in md5 md5sum cksum; do command -v "$h" >/dev/null 2>&1 && have=$((have+1)); done
+eq "해시 도구 최소 1개 존재" "$([ "$have" -ge 1 ] && echo y || echo n)" "y"
+
+# ── 7. 설치 ──────────────────────────────────────────────────────
+group "7. 설치"
+H=$(newhome 1)
+CLAUDE_DIR="$H" bash "$INSTALL" --yes >/dev/null 2>&1
+eq "신규 설치: 본체"   "$([ -x "$H/scripts/statusline.sh" ] && echo y || echo n)" "y"
+eq "신규 설치: conf"   "$([ -f "$H/statusline.conf" ] && echo y || echo n)" "y"
+eq "신규 설치: 스킬"   "$([ -f "$H/skills/a4p-statusline/SKILL.md" ] && echo y || echo n)" "y"
+eq "신규 설치: 연결"   "$(jq -r '.statusLine.type' "$H/settings.json")" "command"
+
+H=$(newhome 2)
+printf '{"model":"opus","statusLine":{"type":"command","command":"old"}}\n' > "$H/settings.json"
+CLAUDE_DIR="$H" bash "$INSTALL" --yes >/dev/null 2>&1
+eq "기존 설정: 백업 생성" "$(ls "$H" | grep -c 'settings.json.bak')" "1"
+eq "기존 설정: 옛 값 보존" "$(jq -r '.statusLine.command' "$H"/settings.json.bak.*)" "old"
+eq "기존 설정: 다른 키 보존" "$(jq -r '.model' "$H/settings.json")" "opus"
+
+H=$(newhome 3)
+printf '{"statusLine":{"type":"command","command":"old"}}\n' > "$H/settings.json"
+cp "$H/settings.json" "$WORK/orig3.json"
+CLAUDE_DIR="$H" bash "$INSTALL" >/dev/null 2>&1 < /dev/null
+eq "응답 없음 → 무변경" "$(cmp -s "$H/settings.json" "$WORK/orig3.json" && echo y || echo n)" "y"
+eq "응답 없음 → 미설치" "$([ ! -f "$H/scripts/statusline.sh" ] && echo y || echo n)" "y"
+
+H=$(newhome 4)
+printf '{ broken json,,,\n' > "$H/settings.json"
+cp "$H/settings.json" "$WORK/orig4.json"
+CLAUDE_DIR="$H" bash "$INSTALL" --yes >/dev/null 2>&1
+eq "깨진 settings → 무변경" "$(cmp -s "$H/settings.json" "$WORK/orig4.json" && echo y || echo n)" "y"
+eq "깨진 settings → 미설치" "$([ ! -d "$H/scripts" ] && echo y || echo n)" "y"
+
+H=$(newhome 5)
+NOJQ="$WORK/nojq"; mkdir -p "$NOJQ"
+for cmd in bash cat cp mv mkdir chmod date awk sed grep uname printf dirname mktemp cut wc tr ls; do
+  p=$(command -v "$cmd" 2>/dev/null); [ -n "$p" ] && ln -sf "$p" "$NOJQ/$cmd" 2>/dev/null
+done
+PATH="$NOJQ" JQ_FALLBACK="$WORK/nonexistent-jq" CLAUDE_DIR="$H" bash "$INSTALL" --yes >/dev/null 2>&1
+eq "jq 없음 → 중단" "$([ ! -f "$H/settings.json" ] && echo y || echo n)" "y"
+
+H=$(newhome 6)
+CLAUDE_DIR="$H" bash "$INSTALL" --dry-run >/dev/null 2>&1
+eq "--dry-run → 아무것도 안 만듦" "$([ ! -f "$H/settings.json" ] && [ ! -d "$H/scripts" ] && echo y || echo n)" "y"
+
+H=$(newhome 7)
+CLAUDE_DIR="$H" bash "$INSTALL" --yes >/dev/null 2>&1
+printf 'THEME="minimal"\n# 내 메모\n' > "$H/statusline.conf"
+CLAUDE_DIR="$H" bash "$INSTALL" --yes >/dev/null 2>&1
+eq "재설치: 기존 conf 보존" "$(grep -c 'minimal\|내 메모' "$H/statusline.conf")" "2"
+
+# ── 8. 되돌리기 ──────────────────────────────────────────────────
+group "8. 되돌리기"
+H=$(newhome 8)
+printf '{"hooks":{"Stop":[]}}\n' > "$H/settings.json"
+CLAUDE_DIR="$H" bash "$INSTALL" --yes >/dev/null 2>&1
+CLAUDE_DIR="$H" bash "$UNINSTALL" --yes >/dev/null 2>&1
+eq "statusLine 제거됨"   "$(jq -r '.statusLine // "none"' "$H/settings.json")" "none"
+eq "다른 키 보존"        "$(jq -r '.hooks | type' "$H/settings.json")" "object"
+eq "본체 파일은 남김"    "$([ -f "$H/scripts/statusline.sh" ] && echo y || echo n)" "y"
+eq "conf 는 남김"        "$([ -f "$H/statusline.conf" ] && echo y || echo n)" "y"
+eq "두 번 실행해도 안전" "$(CLAUDE_DIR="$H" bash "$UNINSTALL" --yes >/dev/null 2>&1; echo $?)" "0"
+
+# ── 결과 ─────────────────────────────────────────────────────────
+printf '\n──────────────────────────────────────────\n'
+if [ "$FAIL" -eq 0 ]; then
+  printf '\033[32m전체 통과\033[0m  %d개\n\n' "$PASS"
+  exit 0
+else
+  printf '\033[31m실패 %d개\033[0m / 통과 %d개 (총 %d)\n\n' "$FAIL" "$PASS" "$N"
+  exit 1
+fi

@@ -1,0 +1,79 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: 테스트 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: jq 준비 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v jq >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y jq
+          fi
+
+      - name: jq 준비 (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v jq >/dev/null; then brew install jq; fi
+
+      - name: jq 준비 (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if ! command -v jq >/dev/null; then choco install jq -y --no-progress; fi
+
+      - name: 환경 확인
+        shell: bash
+        run: |
+          echo "uname : $(uname -s)"
+          echo "bash  : $BASH_VERSION"
+          echo "jq    : $(jq --version)"
+          echo "date  : $(date --version 2>/dev/null | head -1 || echo 'BSD date')"
+          for h in md5 md5sum cksum; do
+            command -v $h >/dev/null && echo "hash  : $h 있음"
+          done
+
+      - name: 테스트
+        shell: bash
+        run: bash test.sh
+
+      - name: 상태줄 실제 렌더 (눈으로 확인용)
+        shell: bash
+        run: ./statusline.sh --preview
+
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck 설치
+        run: sudo apt-get update -qq && sudo apt-get install -y shellcheck
+      - name: 검사
+        run: shellcheck -S warning -e SC1090,SC1091 statusline.sh install.sh uninstall.sh test.sh
+
+  powershell:
+    name: PowerShell 문법
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install.ps1 파싱
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ./install.ps1), [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { $_.Message }; exit 1 }
+          Write-Host "install.ps1 문법 이상 없음"
