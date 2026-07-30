@@ -151,13 +151,19 @@ fi
 step "4. 적용"
 
 STAMP=$(date +%Y%m%d_%H%M%S)
+
+# settings.json 에 적을 경로는 홈을 ~ 로 줄여서 (다른 맥으로 옮겨도 동작하도록).
+# 미리보기가 실제 기록값과 같아야 하므로 여기서 미리 정합니다.
+CMD_PATH="$TARGET"
+case "$TARGET" in "$HOME"/*) CMD_PATH="~${TARGET#"$HOME"}" ;; esac
+
 if [ "$DRY_RUN" = 1 ]; then
   say "  [미리보기] 아래 작업을 하게 됩니다:"
   say "    · $TARGET  ← 상태줄 본체 복사"
   [ "$KEEP_CONF" = 0 ] && say "    · $CONF  ← 설정 파일 생성"
   [ -f "$SRC_SKILL" ] && say "    · $SKILL_DIR/SKILL.md  ← Claude 스킬 설치"
   [ -f "$SETTINGS" ] && say "    · $SETTINGS.bak.$STAMP  ← 백업"
-  say "    · settings.json 의 statusLine 을 $TARGET 로 지정"
+  say "    · settings.json 의 statusLine 을 \"$CMD_PATH\" 로 지정"
   say ""
   say "  실제로 설치하려면 --dry-run 을 빼고 다시 실행하세요."
   say ""
@@ -189,10 +195,6 @@ if [ -f "$SETTINGS" ]; then
 else
   printf '{}\n' > "$SETTINGS"
 fi
-
-# settings.json 에 적을 경로는 홈을 ~ 로 줄여서 (다른 맥으로 옮겨도 동작하도록)
-CMD_PATH="$TARGET"
-case "$TARGET" in "$HOME"/*) CMD_PATH="~${TARGET#"$HOME"}" ;; esac
 
 TMPJ="${SETTINGS}.new.$$"
 if "$JQ" --indent 2 --arg cmd "$CMD_PATH" '.statusLine = {type:"command", command:$cmd}' \
