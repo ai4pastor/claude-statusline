@@ -54,6 +54,24 @@ jobs:
         shell: bash
         run: ./statusline.sh --preview
 
+  version-tag:
+    name: 태그와 버전 일치
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: statusline.sh 의 버전이 태그와 같은지
+        shell: bash
+        run: |
+          tag="${GITHUB_REF#refs/tags/v}"
+          code=$(grep -m1 '^STATUSLINE_VERSION=' statusline.sh | cut -d'"' -f2)
+          echo "태그: $tag / 코드: $code"
+          if [ "$tag" != "$code" ]; then
+            echo "::error::태그(v$tag)와 STATUSLINE_VERSION($code)이 다릅니다"
+            exit 1
+          fi
+          echo "일치"
+
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-latest
