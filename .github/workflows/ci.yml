@@ -3,6 +3,7 @@ name: ci
 on:
   push:
     branches: [main]
+    tags: ['v*']        # 태그를 밀 때도 돌아야 version-tag 검사가 발동합니다
   pull_request:
   workflow_dispatch:
 
