@@ -41,6 +41,9 @@ description: Claude Code 화면 아래 상태줄(A4P statusline)을 말로 바�
 | 사고 강도, effort | `SHOW_EFFORT` | 1 / 0 |
 | 한 줄로 / 두 줄로 | `TWO_LINES` | 0 / 1 |
 | 아이콘·이모지가 깨진다, □ 로 보인다 | `USE_EMOJI` | 0 |
+| **글자가 흐리다·안 보인다, 흰 배경, 라이트 모드** | `COLOR_SCHEME` | `"light"` (어두운 배경이면 `"dark"`) |
+| 특정 항목 색만 바꿔줘 | `C_DIR` `C_GIT` `C_COST` `C_MODEL` `C_DIM` 등 | ANSI 코드 (`COLOR_SCHEME` 보다 우선) |
+| 아이콘 모양 바꿔줘 | `I_DIR` `I_GIT` `I_5H` `I_7D` `I_LIMIT` `I_COST` `I_FX` | 원하는 문자열 |
 | 알림 꺼줘 / 켜줘 | `ENABLE_ALERT` | 0 / 1 |
 | 전체 경로 보여줘 | `DIR_STYLE` | `"full"` / `"base"` |
 | 막대를 길게/짧게 | `BAR_WIDTH` | 숫자 (기본 10) |
@@ -88,6 +91,8 @@ Edit 도구로 `~/.claude/statusline.conf`를 수정한다. 규칙:
 - `❌ jq 없음` → 진단이 안내하는 설치 명령을 그대로 알려준다
 - `❌ statusLine 설정이 없습니다` → 설치가 안 된 것. `install.sh`를 다시 실행하도록 안내
 - `❌ 설정 파일에 문법 오류` → 진단이 알려주는 줄을 고쳐준다
+- 보이긴 하는데 **글자가 흐리다** → 진단 문제가 아니라 배경색 문제다.
+  `COLOR_SCHEME="light"` 를 넣어준다. 폰트 자체는 터미널 앱 설정이라 바꿀 수 없다.
 - 전부 ✅ 인데 안 보인다 → Claude Code를 새로 열어보라고 안내
 
 ## 하지 말 것

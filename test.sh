@@ -85,7 +85,7 @@ eq "--version 형식" "$("$SL" --version | cut -d' ' -f1-2)" "A4P statusline"
 eq "--help 종료코드" "$("$SL" --help >/dev/null 2>&1; echo $?)" "0"
 eq "알 수 없는 옵션 → 1" "$("$SL" --nope >/dev/null 2>&1; echo $?)" "1"
 eq "--preview 출력 있음" "$([ -n "$("$SL" --preview 2>/dev/null)" ] && echo y || echo n)" "y"
-eq "--dump-config 키 개수" "$("$SL" --dump-config | wc -l | tr -d ' ')" "24"
+eq "--dump-config 키 개수" "$("$SL" --dump-config | wc -l | tr -d ' ')" "25"
 
 # ── 3. 입력 방어 ─────────────────────────────────────────────────
 group "3. 입력 방어"
@@ -166,6 +166,20 @@ eq "이모지 끄면 마커도 ASCII" "$(wk 70 40 | render "$pc" | grep -c '7d [
 pc=$(conf 'THEME="full"')
 eq "리셋 시각 지났으면 마커 없음" \
    "$(payload --argjson r "$((NOW-100))" '.rate_limits.seven_day={used_percentage:50,resets_at:$r}' | render "$pc" | grep -c '│')" "0"
+
+# ── 5c. 색 구성 / 아이콘 ─────────────────────────────────────────
+group "5c. 색 구성"
+dk=$(conf 'THEME="full"' 'COLOR_SCHEME="dark"')
+lt=$(conf 'THEME="full"' 'COLOR_SCHEME="light"')
+eq "기본은 어두운 배경용"    "$("$SL" --dump-config | sed -n 's/^COLOR_SCHEME=//p')" "dark"
+eq "dark: 연한 색 사용"      "$(payload | STATUSLINE_CONF="$dk" "$SL" | tr -d '\n' | grep -c '38;5;155m')" "1"
+eq "light: 연한 색 안 씀"    "$(payload | STATUSLINE_CONF="$lt" "$SL" | tr -d '\n' | grep -c '38;5;155m\|38;5;227m\|\[90m')" "0"
+eq "light: 진한 초록으로"    "$(payload | STATUSLINE_CONF="$lt" "$SL" | tr -d '\n' | grep -c '38;5;28m')" "1"
+eq "light: 구분자도 진하게"  "$(payload | STATUSLINE_CONF="$lt" "$SL" | tr -d '\n' | grep -c '38;5;240m')" "1"
+pk=$(conf 'THEME="full"' 'COLOR_SCHEME="light"' "C_DIR=\$'\\033[38;5;201m'")
+eq "개별 색이 COLOR_SCHEME 를 이김" "$(payload | STATUSLINE_CONF="$pk" "$SL" | tr -d '\n' | grep -c '38;5;201m')" "1"
+ik=$(conf 'THEME="full"' 'I_GIT="branch:"' 'I_DIR="~ "')
+eq "아이콘 직접 지정"        "$(payload --arg d "$ROOT" '.workspace.current_dir=$d' | render "$ik" | grep -c 'branch:')" "1"
 
 # ── 6. 플랫폼 이식성 ─────────────────────────────────────────────
 group "6. 플랫폼 이식성"

@@ -13,7 +13,7 @@
 #  지원: macOS · Linux · Windows(Git Bash / WSL)
 # ══════════════════════════════════════════════════════════════════════
 
-STATUSLINE_VERSION="1.1.0"
+STATUSLINE_VERSION="1.2.0"
 
 
 # ╔══════════════════════════════════════════════════════════════════╗
@@ -64,15 +64,14 @@ DIR_STYLE="base"      # base = 폴더명만 / full = 전체 경로
 WARN_AT=60            # 이 % 넘으면 노랑
 CRIT_AT=80            # 이 % 넘으면 빨강
 
-# 색 (ANSI)
-C_MODEL=$'\033[1;95m'
-C_BAR_OK=$'\033[38;5;155m'
-C_BAR_WARN=$'\033[38;5;227m'
-C_BAR_CRIT=$'\033[1;31m'
-C_DIR=$'\033[38;5;111m'
-C_GIT=$'\033[38;5;180m'
-C_COST=$'\033[38;5;150m'
-C_DIM=$'\033[90m'
+# 색 구성: dark = 어두운 배경용(기본) / light = 밝은 배경용
+#   터미널이 배경색을 알려주지 않으므로 자동 감지가 안 됩니다. 직접 골라주세요.
+#   흰 배경인데 글자가 흐릿하면 light 로 바꾸세요.
+COLOR_SCHEME="dark"
+
+# 개별 색 (비워두면 COLOR_SCHEME 이 결정). ANSI 코드를 직접 넣어도 됩니다.
+C_MODEL="" C_BAR_OK="" C_BAR_WARN="" C_BAR_CRIT=""
+C_DIR="" C_GIT="" C_COST="" C_DIM=""
 C_OFF=$'\033[0m'
 
 
@@ -101,14 +100,32 @@ SHOW_RATE_MODEL="${SHOW_RATE_MODEL:-$t_rm}"
 SHOW_EFFORT="${SHOW_EFFORT:-$t_fx}"
 TWO_LINES="${TWO_LINES:-$t_2l}"
 
-# 아이콘 — 이모지를 끄면 글자로 대체합니다
+# 색 채우기 — 밝은 배경에서는 진한 색을 씁니다 (연한 색은 흰 바탕에서 안 읽힘)
+if [ "$COLOR_SCHEME" = "light" ]; then
+  k_model=$'\033[1;35m'    k_ok=$'\033[38;5;28m'   k_warn=$'\033[38;5;130m'
+  k_crit=$'\033[1;31m'     k_dir=$'\033[38;5;25m'  k_git=$'\033[38;5;94m'
+  k_cost=$'\033[38;5;22m'  k_dim=$'\033[38;5;240m'
+else
+  k_model=$'\033[1;95m'    k_ok=$'\033[38;5;155m' k_warn=$'\033[38;5;227m'
+  k_crit=$'\033[1;31m'     k_dir=$'\033[38;5;111m' k_git=$'\033[38;5;180m'
+  k_cost=$'\033[38;5;150m' k_dim=$'\033[90m'
+fi
+C_MODEL="${C_MODEL:-$k_model}"   C_BAR_OK="${C_BAR_OK:-$k_ok}"
+C_BAR_WARN="${C_BAR_WARN:-$k_warn}" C_BAR_CRIT="${C_BAR_CRIT:-$k_crit}"
+C_DIR="${C_DIR:-$k_dir}"         C_GIT="${C_GIT:-$k_git}"
+C_COST="${C_COST:-$k_cost}"      C_DIM="${C_DIM:-$k_dim}"
+
+# 아이콘 — 이모지를 끄면 글자로 대체합니다.
+# 설정 파일에서 I_GIT 등을 직접 지정하면 그 값이 이깁니다 (Nerd Font 글리프 등).
 if [ "$USE_EMOJI" = 1 ]; then
-  I_DIR="📁 " I_GIT="⎇ " I_COST="💰 " I_5H="🕐 " I_7D="📅 " I_LIMIT="🧠 " I_FX="🖋 "
-  I_FAST="▲" I_SLOW="▼"
+  I_DIR="${I_DIR-📁 }" I_GIT="${I_GIT-⎇ }" I_COST="${I_COST-💰 }" I_5H="${I_5H-🕐 }"
+  I_7D="${I_7D-📅 }" I_LIMIT="${I_LIMIT-🧠 }" I_FX="${I_FX-🖋 }"
+  I_FAST="${I_FAST-▲}" I_SLOW="${I_SLOW-▼}"
   BAR_FULL="${BAR_FULL:-▓}" BAR_EMPTY="${BAR_EMPTY:-░}" BAR_MARK="${BAR_MARK:-│}"
 else
-  I_DIR="" I_GIT="git:" I_COST="" I_5H="5h " I_7D="7d " I_LIMIT="" I_FX="fx "
-  I_FAST="^" I_SLOW="v"
+  I_DIR="${I_DIR-}" I_GIT="${I_GIT-git:}" I_COST="${I_COST-}" I_5H="${I_5H-5h }"
+  I_7D="${I_7D-7d }" I_LIMIT="${I_LIMIT-}" I_FX="${I_FX-fx }"
+  I_FAST="${I_FAST-^}" I_SLOW="${I_SLOW-v}"
   BAR_FULL="${BAR_FULL:-#}" BAR_EMPTY="${BAR_EMPTY:-.}" BAR_MARK="${BAR_MARK:-|}"
 fi
 
@@ -191,7 +208,7 @@ HELP
     for k in THEME SHOW_MODEL SHOW_CONTEXT SHOW_DIR SHOW_GIT SHOW_COST \
              SHOW_RATE_5H SHOW_RATE_7D SHOW_RATE_MODEL SHOW_EFFORT \
              TWO_LINES LINE2_ITEMS USE_EMOJI BAR_WIDTH SEP DIR_STYLE \
-             PACE_BAR PACE_TOL \
+             PACE_BAR PACE_TOL COLOR_SCHEME \
              WARN_AT CRIT_AT ENABLE_ALERT ALERT_1 ALERT_2 ALERT_ACTION; do
       eval "printf '%s=%s\n' \"\$k\" \"\${$k}\""
     done
@@ -342,6 +359,7 @@ do_config() {
     printf '\n  t) 두 줄로 표시   %s\n' "$([ "$(conf_get TWO_LINES)" = 1 ] && printf '켬' || printf '끔')"
     printf '  e) 이모지 사용    %s\n' "$([ "$(conf_get USE_EMOJI)" = 1 ] && printf '켬' || printf '끔')"
     printf '  a) 컨텍스트 알림  %s\n' "$([ "$(conf_get ENABLE_ALERT)" = 1 ] && printf '켬' || printf '끔')"
+    printf '  c) 색 구성        %s\n' "$([ "$(conf_get COLOR_SCHEME)" = light ] && printf '밝은 배경용' || printf '어두운 배경용')"
     printf '\n  q) 끝내기\n'
     printf '\n\033[90m지금 이렇게 보입니다:\033[0m\n'
     "$0" --preview 2>/dev/null | sed 's/^/  /'
@@ -351,6 +369,9 @@ do_config() {
     local key=""
     case "$ans" in
       q|Q|"") printf '\n저장했습니다: %s\n상태줄이 다음에 갱신될 때 바로 반영됩니다.\n\n' "$STATUSLINE_CONF"; break ;;
+      c|C) if [ "$(conf_get COLOR_SCHEME)" = light ]; then conf_set COLOR_SCHEME dark
+           else conf_set COLOR_SCHEME light; fi
+           continue ;;
       t|T) key="TWO_LINES" ;;
       e|E) key="USE_EMOJI" ;;
       a|A) key="ENABLE_ALERT" ;;
