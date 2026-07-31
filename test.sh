@@ -85,7 +85,8 @@ eq "--version 형식" "$("$SL" --version | cut -d' ' -f1-2)" "A4P statusline"
 eq "--help 종료코드" "$("$SL" --help >/dev/null 2>&1; echo $?)" "0"
 eq "알 수 없는 옵션 → 1" "$("$SL" --nope >/dev/null 2>&1; echo $?)" "1"
 eq "--preview 출력 있음" "$([ -n "$("$SL" --preview 2>/dev/null)" ] && echo y || echo n)" "y"
-eq "--dump-config 키 개수" "$("$SL" --dump-config | wc -l | tr -d ' ')" "25"
+eq "--dump-config 키 개수" "$("$SL" --dump-config | wc -l | tr -d ' ')" "26"
+eq "RATE_ETA 기본값" "$("$SL" --dump-config | sed -n 's/^RATE_ETA=//p')" "1"
 
 # ── 3. 입력 방어 ─────────────────────────────────────────────────
 group "3. 입력 방어"
@@ -159,6 +160,18 @@ eq "정상이면 화살표 없음"    "$(wk 50 50 | render "$pc" | grep -c '50%[
 eq "절대치 낮아도 빠르면 노랑" "$(wk 30 10 | STATUSLINE_CONF="$pc" "$SL" | grep -c '38;5;227m📅')" "1"
 eq "정상 속도는 초록"        "$(wk 50 50 | STATUSLINE_CONF="$pc" "$SL" | grep -c '38;5;155m📅')" "1"
 eq "5시간은 글자 유지"       "$(wk 50 50 | render "$pc" | grep -c '🕐 9% →')" "1"
+
+# 리셋까지 남은 시간 — 경계에서 1초만 밀려도 표기가 바뀌므로 시(hour) 한가운데 값을 씁니다
+# 경과 55% → 남은 45% = 272160초 = 3d3h36m
+eq "막대 뒤에 남은 시간"     "$(wk 50 55 | render "$pc" | grep -c '50% → 3d3h')" "1"
+# 경과 40% → 남은 60% = 362880초 = 4d4h48m (▲ 뒤에 붙는지)
+eq "속도 마커 다음에 붙음"   "$(wk 70 40 | render "$pc" | grep -c '70%▲ → 4d4h')" "1"
+eq "하루 미만은 시·분 표기"  \
+   "$(payload --argjson r "$((NOW+16290))" '.rate_limits.five_hour={used_percentage:9,resets_at:$r}' \
+      | render "$pc" | grep -c '9% → 4h31m')" "1"
+ne=$(conf 'THEME="full"' 'RATE_ETA=0')
+eq "RATE_ETA=0 이면 숨김"    "$(wk 50 55 | render "$ne" | grep -c '→')" "0"
+eq "RATE_ETA=0 이어도 막대는 유지" "$(wk 50 55 | render "$ne" | grep -c '│')" "1"
 pc=$(conf 'THEME="full"' 'PACE_BAR="rate5h rate7d"')
 eq "PACE_BAR 에 넣으면 5시간도 막대" "$(wk 50 50 | render "$pc" | grep -c '🕐 [▓░│]*')" "1"
 pc=$(conf 'THEME="full"' 'USE_EMOJI=0')

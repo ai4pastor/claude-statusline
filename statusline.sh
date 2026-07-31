@@ -45,6 +45,7 @@ LINE2_ITEMS="cost rate5h rate7d ratemodel effort"
 #   채운 칸이 │ 를 넘어섰다 = 예산보다 빨리 쓰는 중.
 PACE_BAR="rate7d ratemodel"
 PACE_TOL=10           # 경과보다 이 %p 이상 앞서면 '빠름'(▲), 뒤지면 '여유'(▼)
+RATE_ETA=1            # 한도 뒤에 "→ 3d5h" (리셋까지 남은 시간) 표시. 0 이면 숨김
 
 # 이모지 (터미널 폰트에 따라 □ 로 깨지면 0 으로)
 USE_EMOJI=1
@@ -208,7 +209,7 @@ HELP
     for k in THEME SHOW_MODEL SHOW_CONTEXT SHOW_DIR SHOW_GIT SHOW_COST \
              SHOW_RATE_5H SHOW_RATE_7D SHOW_RATE_MODEL SHOW_EFFORT \
              TWO_LINES LINE2_ITEMS USE_EMOJI BAR_WIDTH SEP DIR_STYLE \
-             PACE_BAR PACE_TOL COLOR_SCHEME \
+             PACE_BAR PACE_TOL RATE_ETA COLOR_SCHEME \
              WARN_AT CRIT_AT ENABLE_ALERT ALERT_1 ALERT_2 ALERT_ACTION; do
       eval "printf '%s=%s\n' \"\$k\" \"\${$k}\""
     done
@@ -475,9 +476,12 @@ secs_left() {  # $1 = 리셋 epoch → 남은 초 (없거나 지났으면 0)
   [ "$d" -gt 0 ] && printf '%s' "$d" || printf 0
 }
 
-fmt_short() {  # $1 = 초 → "4h31m" / "15m"
-  local h=$(( $1 / 3600 )) m=$(( ($1 % 3600) / 60 ))
-  if [ "$h" -gt 0 ]; then printf '%dh%dm' "$h" "$m"; else printf '%dm' "$m"; fi
+fmt_short() {  # $1 = 초 → "3d5h" / "4h31m" / "15m"
+  # 주간 한도는 남은 시간이 며칠 단위라 시간으로만 쓰면 "163h20m" 처럼 읽기 나빠집니다.
+  local d=$(( $1 / 86400 )) h=$(( ($1 % 86400) / 3600 )) m=$(( ($1 % 3600) / 60 ))
+  if   [ "$d" -gt 0 ]; then printf '%dd%dh' "$d" "$h"
+  elif [ "$h" -gt 0 ]; then printf '%dh%dm' "$h" "$m"
+  else                      printf '%dm' "$m"; fi
 }
 
 draw_bar_marked() {  # $1 = 채울 %, $2 = 마커 위치 % (음수면 마커 없음)
@@ -534,9 +538,12 @@ render_rate() {  # $1=항목키 $2=아이콘 $3=% $4=리셋epoch $5=주기(초) 
       ;;
     *)
       seg="${icon}${label}${r}%"
-      [ "$left" -gt 0 ] && seg="${seg} → $(fmt_short "$left")"
       ;;
   esac
+  # 리셋까지 남은 시간 — 막대든 글자든 똑같이 뒤에 붙습니다
+  if [ "$RATE_ETA" = 1 ] && [ "$left" -gt 0 ]; then
+    seg="${seg} → $(fmt_short "$left")"
+  fi
   printf '%s%s%s' "$col" "$seg" "$C_OFF"
 }
 

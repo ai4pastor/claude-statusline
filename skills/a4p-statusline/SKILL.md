@@ -52,6 +52,7 @@ description: Claude Code 화면 아래 상태줄(A4P statusline)을 말로 바�
 | 간단하게 / 전부 보여줘 | `THEME` | `"full"`(기본) / `"simple"` / `"minimal"` |
 | 한도를 막대로 / 글자로 | `PACE_BAR` | `rate5h rate7d ratemodel` 중 막대로 볼 것만 나열 |
 | 빠름·여유 판정을 민감하게/둔감하게 | `PACE_TOL` | 숫자 %p (기본 10, 작을수록 민감) |
+| 리셋까지 남은 시간 빼줘 / 보여줘 | `RATE_ETA` | 0 / 1 (기본 1 — `→ 3d5h` 표시) |
 | 몇 % 부터 빨갛게 | `WARN_AT`, `CRIT_AT` | 숫자 |
 
 **주의**: 개별 `SHOW_*` 값은 `THEME`보다 우선한다. 사용자가 "비용 빼줘"라고 하면
