@@ -26,10 +26,20 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/ai4pastor/claude-statusl
 
 ### Windows
 
-**Git Bash**를 열고 위와 같은 한 줄을 붙여넣으세요.
-Git Bash가 없다면 먼저 `winget install Git.Git` 으로 설치합니다.
+먼저 준비물 두 개를 설치합니다. **Git과 jq는 별개입니다** — Git을 깔아도 jq는 없습니다.
 
-PowerShell을 쓰신다면:
+```
+winget install Git.Git
+winget install jqlang.jq
+```
+
+설치한 뒤 **Git Bash를 새로 열고** 맥과 같은 한 줄을 붙여넣으세요.
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/ai4pastor/claude-statusline/main/install.sh)"
+```
+
+PowerShell을 쓰신다면 (이 경우에도 Git Bash가 필요합니다):
 
 ```powershell
 git clone https://github.com/ai4pastor/claude-statusline
@@ -233,7 +243,7 @@ bash uninstall.sh
 |---|---|
 | **운영체제** | macOS · Linux · Windows(Git Bash / WSL) |
 | **bash** | 3.2 이상 (macOS 기본 bash 로 동작합니다) |
-| **jq** | macOS 15+ 는 기본 탑재. 없으면 설치 명령을 안내합니다 |
+| **jq** | macOS 15+ 는 기본 탑재. **윈도우는 직접 설치해야 합니다** — Git에 포함되어 있지 않습니다 |
 
 ---
 
