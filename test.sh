@@ -110,16 +110,22 @@ eq "개별설정이 simple 을 이김" "$(payload | render "$c" | grep -c '💰'
 c=$(conf 'THEME="full"' 'USE_EMOJI=0')
 eq "USE_EMOJI=0 → 이모지 없음" "$(payload | render "$c" | grep -c '📁\|💰\|🕐')" "0"
 eq "USE_EMOJI=0 → 글자 대체"   "$(payload | render "$c" | grep -c '5h ')" "1"
-# git 브랜치는 현재 폴더가 git 저장소일 때만 (CI 체크아웃 포함)
-if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+# git 브랜치 — 검사용 저장소를 직접 만듭니다.
+#   $ROOT 를 쓰면 CI 가 태그를 체크아웃했을 때 detached HEAD 라 브랜치 이름이 없어
+#   (branch --show-current 가 빈 문자열) 태그 푸시마다 실패했습니다.
+#   커밋은 필요 없습니다 — init 직후에도 HEAD 가 브랜치를 가리킵니다.
+GITREPO="$WORK/gitrepo"; mkdir -p "$GITREPO"
+git -C "$GITREPO" init -q >/dev/null 2>&1
+GITBR=$(git -C "$GITREPO" branch --show-current 2>/dev/null)
+if [ -n "$GITBR" ]; then
   gc=$(conf 'THEME="full"')
   eq "git 저장소에서 브랜치 표시" \
-     "$(payload --arg d "$ROOT" '.workspace.current_dir=$d' | render "$gc" | grep -c '⎇')" "1"
+     "$(payload --arg d "$GITREPO" '.workspace.current_dir=$d' | render "$gc" | grep -c '⎇')" "1"
   gc=$(conf 'THEME="full"' 'USE_EMOJI=0')
   eq "이모지 끄면 브랜치도 글자로" \
-     "$(payload --arg d "$ROOT" '.workspace.current_dir=$d' | render "$gc" | grep -c 'git:')" "1"
+     "$(payload --arg d "$GITREPO" '.workspace.current_dir=$d' | render "$gc" | grep -c 'git:')" "1"
 else
-  pass "git 브랜치 검사 건너뜀 (저장소 아님)"
+  pass "git 브랜치 검사 건너뜀 (git 없음)"
 fi
 printf 'THEME="full\nif then ((\n' > "$WORK/broken.conf"
 eq "깨진 conf → 죽지 않음" "$(payload | STATUSLINE_CONF="$WORK/broken.conf" "$SL" >/dev/null 2>&1; echo $?)" "0"
@@ -192,7 +198,11 @@ eq "light: 구분자도 진하게"  "$(payload | STATUSLINE_CONF="$lt" "$SL" | t
 pk=$(conf 'THEME="full"' 'COLOR_SCHEME="light"' "C_DIR=\$'\\033[38;5;201m'")
 eq "개별 색이 COLOR_SCHEME 를 이김" "$(payload | STATUSLINE_CONF="$pk" "$SL" | tr -d '\n' | grep -c '38;5;201m')" "1"
 ik=$(conf 'THEME="full"' 'I_GIT="branch:"' 'I_DIR="~ "')
-eq "아이콘 직접 지정"        "$(payload --arg d "$ROOT" '.workspace.current_dir=$d' | render "$ik" | grep -c 'branch:')" "1"
+if [ -n "$GITBR" ]; then
+  eq "아이콘 직접 지정"      "$(payload --arg d "$GITREPO" '.workspace.current_dir=$d' | render "$ik" | grep -c 'branch:')" "1"
+else
+  eq "아이콘 직접 지정"      "$(payload | render "$ik" | grep -c '~ ')" "1"
+fi
 
 # ── 6. 플랫폼 이식성 ─────────────────────────────────────────────
 group "6. 플랫폼 이식성"
