@@ -47,8 +47,13 @@ cd claude-statusline
 .\install.ps1
 ```
 
-> 무엇이 바뀌는지 먼저 보고 싶으면 뒤에 `--dry-run`(PowerShell은 `-DryRun`)을 붙이세요.
-> 아무것도 바꾸지 않고 예정된 작업만 보여줍니다.
+> 무엇이 바뀌는지 먼저 보고 싶으면 미리보기로 돌리세요. 아무것도 바꾸지 않고 예정된 작업만 보여줍니다.
+>
+> ```bash
+> bash -c "$(curl -fsSL https://raw.githubusercontent.com/ai4pastor/claude-statusline/main/install.sh)" _ --dry-run
+> ```
+>
+> 한 줄 설치 명령 끝에 `--dry-run` 만 붙이면 설치 스크립트에 전달되지 않습니다 — 그 앞의 `_` 가 꼭 있어야 합니다. PowerShell은 `.\install.ps1 -DryRun`.
 
 설치가 끝나면 **Claude Code를 새로 열어야** 상태줄이 보입니다.
 
