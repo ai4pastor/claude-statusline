@@ -44,8 +44,15 @@ LINE2_ITEMS="cost rate5h rate7d ratemodel effort"
 #   막대 안의 │ 는 "지금쯤이면 여기까지 써도 되는 위치"(경과 시간)입니다.
 #   채운 칸이 │ 를 넘어섰다 = 예산보다 빨리 쓰는 중.
 PACE_BAR="rate7d ratemodel"
-PACE_TOL=10           # 경과보다 이 %p 이상 앞서면 '빠름'(▲), 뒤지면 '여유'(▼)
+PACE_TOL=10           # 경과보다 이 %p 이상 앞서면 '빠름'(▲), 뒤지면 '여유'(▼) — 한도 색도 이 기준
 RATE_ETA=1            # 한도 뒤에 "→ 3d5h" (리셋까지 남은 시간) 표시. 0 이면 숨김
+
+# 한도(5시간·주간·모델별) 색을 정하는 기준
+#   pace  = 리셋까지 남은 시간에 견준 속도 (기본)
+#           빨강 = 시간보다 빨리 쓰는 중 / 노랑 = 시간과 거의 같은 속도 / 초록 = 더 써도 됨
+#           90%를 넘었어도 리셋이 곧이면 노랑, 100%(한도 도달)는 언제나 빨강입니다.
+#   level = 사용률 % 만으로 (WARN_AT·CRIT_AT — 1.3.0 까지의 방식)
+RATE_COLOR="pace"
 
 # 이모지 (터미널 폰트에 따라 □ 로 깨지면 0 으로)
 USE_EMOJI=1
@@ -218,7 +225,7 @@ HELP
     for k in THEME SHOW_MODEL SHOW_CONTEXT SHOW_DIR SHOW_GIT SHOW_COST \
              SHOW_RATE_5H SHOW_RATE_7D SHOW_RATE_MODEL SHOW_EFFORT \
              TWO_LINES LINE2_ITEMS USE_EMOJI BAR_WIDTH SEP DIR_STYLE \
-             PACE_BAR PACE_TOL RATE_ETA COLOR_SCHEME \
+             PACE_BAR PACE_TOL RATE_ETA RATE_COLOR COLOR_SCHEME \
              WARN_AT CRIT_AT ENABLE_ALERT ALERT_1 ALERT_2 ALERT_ACTION; do
       eval "printf '%s=%s\n' \"\$k\" \"\${$k}\""
     done
@@ -543,7 +550,7 @@ window_of() {  # $1 = 한도 키 → 그 한도의 주기(초). 모르면 0
 }
 
 render_rate() {  # $1=항목키 $2=아이콘 $3=% $4=리셋epoch $5=주기(초) $6=이름표
-  local key="$1" icon="$2" label="${6:-}" r left expected=-1 d seg col
+  local key="$1" icon="$2" label="${6:-}" r left expected=-1 d seg col rs
   r=$(printf '%.0f' "$3" 2>/dev/null || echo 0)
   left=$(secs_left "$4")
   # 경과 비율 = (주기 - 남은시간) / 주기.  창이 이미 끝났거나 주기를 모르면 마커 없음
@@ -552,13 +559,30 @@ render_rate() {  # $1=항목키 $2=아이콘 $3=% $4=리셋epoch $5=주기(초) 
     [ "$expected" -lt 0 ] && expected=0
     [ "$expected" -gt 100 ] && expected=100
   fi
+  # 리셋 시각이 주어졌는가 (남은 시간 0 이 '이미 지났음'인지 '모름'인지 가르기 위해)
+  rs=$(printf '%.0f' "${4:-0}" 2>/dev/null) || rs=0
+  case "$rs" in ''|*[!0-9]*) rs=0 ;; esac
 
-  col=$(pct_color "$r")
   d=0
   [ "$expected" -ge 0 ] && d=$(( r - expected ))
-  # 절대치가 아직 안전해도 '경과보다 많이 앞섰으면' 노랑으로 알립니다
-  if [ "$expected" -ge 0 ] && [ "$d" -ge "$PACE_TOL" ] && [ "$r" -lt "$CRIT_AT" ]; then
-    col="$C_BAR_WARN"
+  if [ "$RATE_COLOR" = "level" ]; then
+    # 1.3.0 까지의 방식 — % 로 칠하되, 절대치가 아직 안전해도 '경과보다 많이 앞섰으면' 노랑
+    col=$(pct_color "$r")
+    if [ "$expected" -ge 0 ] && [ "$d" -ge "$PACE_TOL" ] && [ "$r" -lt "$CRIT_AT" ]; then
+      col="$C_BAR_WARN"
+    fi
+  elif [ "$rs" -gt 0 ] && [ "$left" -eq 0 ]; then
+    col="$C_DIM"        # 리셋이 이미 지났다 — 지난 창의 값이라 지금 상태가 아닙니다
+  elif [ "$r" -ge 100 ]; then
+    col="$C_BAR_CRIT"   # 한도에 닿았다 — 리셋까지 막힙니다
+  elif [ "$expected" -ge 0 ]; then
+    # 리셋까지 남은 시간에 견준 속도 — %가 높아도 리셋이 곧이면 노랑·초록이 됩니다
+    if   [ "$d" -ge "$PACE_TOL" ];         then col="$C_BAR_CRIT"  # 시간보다 빨리 쓰는 중
+    elif [ "$d" -le $(( 0 - PACE_TOL )) ]; then col="$C_BAR_OK"    # 시간보다 덜 씀 — 더 써도 됨
+    else                                        col="$C_BAR_WARN"  # 시간과 거의 같은 속도
+    fi
+  else
+    col=$(pct_color "$r")   # 리셋 시각이나 주기를 모르면 % 로 대신합니다
   fi
 
   case " $PACE_BAR " in

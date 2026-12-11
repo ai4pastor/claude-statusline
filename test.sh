@@ -85,8 +85,8 @@ eq "--version 형식" "$("$SL" --version | cut -d' ' -f1-2)" "A4P statusline"
 eq "--help 종료코드" "$("$SL" --help >/dev/null 2>&1; echo $?)" "0"
 eq "알 수 없는 옵션 → 1" "$("$SL" --nope >/dev/null 2>&1; echo $?)" "1"
 eq "--preview 출력 있음" "$([ -n "$("$SL" --preview 2>/dev/null)" ] && echo y || echo n)" "y"
-eq "--dump-config 키 개수" "$("$SL" --dump-config | wc -l | tr -d ' ')" "26"
-eq "RATE_ETA 기본값" "$("$SL" --dump-config | sed -n 's/^RATE_ETA=//p')" "1"
+eq "--dump-config 키 개수" "$(STATUSLINE_CONF="$WORK/no-such.conf" "$SL" --dump-config | wc -l | tr -d ' ')" "27"
+eq "RATE_ETA 기본값" "$(STATUSLINE_CONF="$WORK/no-such.conf" "$SL" --dump-config | sed -n 's/^RATE_ETA=//p')" "1"
 
 # ── 3. 입력 방어 ─────────────────────────────────────────────────
 group "3. 입력 방어"
@@ -155,7 +155,7 @@ wk() {  # $1 = 사용%, $2 = 경과% → 그 상황의 payload
           '.rate_limits.seven_day={used_percentage:$p,resets_at:$r}'
 }
 pc=$(conf 'THEME="full"')
-eq "기본 테마는 full"        "$("$SL" --dump-config | sed -n 's/^THEME=//p')" "full"
+eq "기본 테마는 full"        "$(STATUSLINE_CONF="$WORK/no-such.conf" "$SL" --dump-config | sed -n 's/^THEME=//p')" "full"
 eq "7일 한도에 막대 표시"    "$(wk 50 50 | render "$pc" | grep -c '│')" "1"
 # 칸 수는 ASCII 모드로 셉니다 (윈도우 Git Bash 는 로케일에 따라 UTF-8 을 바이트로 세어버림)
 ac=$(conf 'THEME="full"' 'USE_EMOJI=0')
@@ -163,9 +163,28 @@ eq "막대 길이 = BAR_WIDTH"   "$(wk 50 50 | render "$ac" | sed -n '2p' | sed 
 eq "빠르면 ▲"               "$(wk 70 40 | render "$pc" | grep -c '70%▲')" "1"
 eq "느리면 ▼"               "$(wk 11 66 | render "$pc" | grep -c '11%▼')" "1"
 eq "정상이면 화살표 없음"    "$(wk 50 50 | render "$pc" | grep -c '50%[▲▼]')" "0"
-eq "절대치 낮아도 빠르면 노랑" "$(wk 30 10 | STATUSLINE_CONF="$pc" "$SL" | grep -c '38;5;227m📅')" "1"
-eq "정상 속도는 초록"        "$(wk 50 50 | STATUSLINE_CONF="$pc" "$SL" | grep -c '38;5;155m📅')" "1"
 eq "5시간은 글자 유지"       "$(wk 50 50 | render "$pc" | grep -c '🕐 9% →')" "1"
+
+# 한도 색은 %가 아니라 「리셋까지 남은 시간에 견준 속도」로 정합니다 (RATE_COLOR=pace, 기본)
+#   빨강 = 흘러간 시간보다 PACE_TOL 이상 앞서 씀 / 노랑 = 거의 같은 속도 / 초록 = PACE_TOL 이상 덜 씀
+h5() {  # $1 = 사용%, $2 = 리셋까지 남은 초 → 5시간 한도 payload
+  payload --argjson p "$1" --argjson r "$((NOW + $2))" \
+          '.rate_limits.five_hour={used_percentage:$p,resets_at:$r}'
+}
+eq "기본 색 기준은 속도(pace)"     "$(STATUSLINE_CONF="$WORK/no-such.conf" "$SL" --dump-config | sed -n 's/^RATE_COLOR=//p')" "pace"
+eq "절대치 낮아도 빠르면 빨강"     "$(wk 30 10 | STATUSLINE_CONF="$pc" "$SL" | grep -c '\[1;31m📅')" "1"
+eq "시간과 같은 속도면 노랑"       "$(wk 50 50 | STATUSLINE_CONF="$pc" "$SL" | grep -c '38;5;227m📅')" "1"
+eq "77%여도 리셋이 코앞이면 초록"  "$(wk 77 98 | STATUSLINE_CONF="$pc" "$SL" | grep -c '38;5;155m📅')" "1"
+eq "5시간 92%여도 20분 뒤 리셋이면 노랑" "$(h5 92 1200 | STATUSLINE_CONF="$pc" "$SL" | grep -c '38;5;227m🕐')" "1"
+eq "5시간도 여유 있으면 초록"      "$(h5 40 3600 | STATUSLINE_CONF="$pc" "$SL" | grep -c '38;5;155m🕐')" "1"
+eq "5시간도 빨리 쓰면 빨강"        "$(h5 50 14400 | STATUSLINE_CONF="$pc" "$SL" | grep -c '\[1;31m🕐')" "1"
+eq "100%(한도 도달)는 언제나 빨강" "$(h5 100 600 | STATUSLINE_CONF="$pc" "$SL" | grep -c '\[1;31m🕐')" "1"
+eq "리셋이 지난 옛 값은 흐리게" \
+   "$(payload --argjson r "$((NOW-100))" '.rate_limits.seven_day={used_percentage:90,resets_at:$r}' \
+      | STATUSLINE_CONF="$pc" "$SL" | grep -c '\[90m📅')" "1"
+lv=$(conf 'THEME="full"' 'RATE_COLOR="level"')
+eq "level: 예전처럼 %로 (77%는 노랑)" "$(wk 77 98 | STATUSLINE_CONF="$lv" "$SL" | grep -c '38;5;227m📅')" "1"
+eq "level: 빠르면 노랑도 그대로"   "$(wk 30 10 | STATUSLINE_CONF="$lv" "$SL" | grep -c '38;5;227m📅')" "1"
 
 # 리셋까지 남은 시간 — 경계에서 1초만 밀려도 표기가 바뀌므로 시(hour) 한가운데 값을 씁니다
 # 경과 55% → 남은 45% = 272160초 = 3d3h36m
@@ -190,7 +209,7 @@ eq "리셋 시각 지났으면 마커 없음" \
 group "5c. 색 구성"
 dk=$(conf 'THEME="full"' 'COLOR_SCHEME="dark"')
 lt=$(conf 'THEME="full"' 'COLOR_SCHEME="light"')
-eq "기본은 어두운 배경용"    "$("$SL" --dump-config | sed -n 's/^COLOR_SCHEME=//p')" "dark"
+eq "기본은 어두운 배경용"    "$(STATUSLINE_CONF="$WORK/no-such.conf" "$SL" --dump-config | sed -n 's/^COLOR_SCHEME=//p')" "dark"
 eq "dark: 연한 색 사용"      "$(payload | STATUSLINE_CONF="$dk" "$SL" | tr -d '\n' | grep -c '38;5;155m')" "1"
 eq "light: 연한 색 안 씀"    "$(payload | STATUSLINE_CONF="$lt" "$SL" | tr -d '\n' | grep -c '38;5;155m\|38;5;227m\|\[90m')" "0"
 eq "light: 진한 초록으로"    "$(payload | STATUSLINE_CONF="$lt" "$SL" | tr -d '\n' | grep -c '38;5;28m')" "1"
