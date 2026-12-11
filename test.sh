@@ -197,6 +197,16 @@ eq "light: 진한 초록으로"    "$(payload | STATUSLINE_CONF="$lt" "$SL" | tr
 eq "light: 구분자도 진하게"  "$(payload | STATUSLINE_CONF="$lt" "$SL" | tr -d '\n' | grep -c '38;5;240m')" "1"
 pk=$(conf 'THEME="full"' 'COLOR_SCHEME="light"' "C_DIR=\$'\\033[38;5;201m'")
 eq "개별 색이 COLOR_SCHEME 를 이김" "$(payload | STATUSLINE_CONF="$pk" "$SL" | tr -d '\n' | grep -c '38;5;201m')" "1"
+
+# universal = 밝은 배경·어두운 배경 어디서나 읽히는 중간 명도 팔레트.
+# 배경색 자동 감지가 불가능하므로, 배경을 자주 바꾸는 사람은 이걸 쓴다.
+un=$(conf 'THEME="full"' 'COLOR_SCHEME="universal"')
+eq "universal: 중간 초록 사용"    "$(payload | STATUSLINE_CONF="$un" "$SL" | tr -d '\n' | grep -c '38;5;35m')" "1"
+eq "universal: 양극단 색 안 씀"   "$(payload | STATUSLINE_CONF="$un" "$SL" | tr -d '\n' | grep -c '38;5;155m\|38;5;28m\|\[90m')" "0"
+# 막대의 빈 칸을 채운 칸과 같은 색으로 칠하면 경계가 뭉개져 읽을 수 없다.
+eq "막대 빈칸은 별도 색(dark)"    "$(payload | STATUSLINE_CONF="$dk" "$SL" | tr -d '\n' | grep -c '38;5;240m')" "1"
+eq "막대 빈칸은 별도 색(light)"   "$(payload | STATUSLINE_CONF="$lt" "$SL" | tr -d '\n' | grep -c '38;5;247m')" "1"
+eq "막대 빈칸 색 직접 지정"       "$(payload | STATUSLINE_CONF="$(conf 'THEME="full"' "C_BAR_EMPTY=\$'\\033[38;5;202m'")" "$SL" | tr -d '\n' | grep -c '38;5;202m')" "1"
 ik=$(conf 'THEME="full"' 'I_GIT="branch:"' 'I_DIR="~ "')
 if [ -n "$GITBR" ]; then
   eq "아이콘 직접 지정"      "$(payload --arg d "$GITREPO" '.workspace.current_dir=$d' | render "$ik" | grep -c 'branch:')" "1"

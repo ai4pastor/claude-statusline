@@ -66,13 +66,14 @@ WARN_AT=60            # 이 % 넘으면 노랑
 CRIT_AT=80            # 이 % 넘으면 빨강
 
 # 색 구성: dark = 어두운 배경용(기본) / light = 밝은 배경용
+#          universal = 밝은 배경·어두운 배경 어디서나 읽히는 중간 톤
 #   터미널이 배경색을 알려주지 않으므로 자동 감지가 안 됩니다. 직접 골라주세요.
-#   흰 배경인데 글자가 흐릿하면 light 로 바꾸세요.
+#   흰 배경인데 글자가 흐릿하면 light, 배경을 자주 바꾸면 universal 로 두세요.
 COLOR_SCHEME="dark"
 
 # 개별 색 (비워두면 COLOR_SCHEME 이 결정). ANSI 코드를 직접 넣어도 됩니다.
 C_MODEL="" C_BAR_OK="" C_BAR_WARN="" C_BAR_CRIT=""
-C_DIR="" C_GIT="" C_COST="" C_DIM=""
+C_DIR="" C_GIT="" C_COST="" C_DIM="" C_BAR_EMPTY=""
 C_OFF=$'\033[0m'
 
 
@@ -102,19 +103,27 @@ SHOW_EFFORT="${SHOW_EFFORT:-$t_fx}"
 TWO_LINES="${TWO_LINES:-$t_2l}"
 
 # 색 채우기 — 밝은 배경에서는 진한 색을 씁니다 (연한 색은 흰 바탕에서 안 읽힘)
+# k_empty = 막대의 빈 칸. 채운 칸과 같은 색이면 경계가 뭉개져 막대를 읽을 수 없습니다.
 if [ "$COLOR_SCHEME" = "light" ]; then
   k_model=$'\033[1;35m'    k_ok=$'\033[38;5;28m'   k_warn=$'\033[38;5;130m'
   k_crit=$'\033[1;31m'     k_dir=$'\033[38;5;25m'  k_git=$'\033[38;5;94m'
-  k_cost=$'\033[38;5;22m'  k_dim=$'\033[38;5;240m'
+  k_cost=$'\033[38;5;22m'  k_dim=$'\033[38;5;240m' k_empty=$'\033[38;5;247m'
+elif [ "$COLOR_SCHEME" = "universal" ]; then
+  # 중간 명도만 씁니다 — 흰 배경에서도 검은 배경에서도 대비가 남습니다.
+  # 밝은 파스텔(155·227)과 아주 진한 색(22·28)을 모두 피하는 게 요점입니다.
+  k_model=$'\033[1;38;5;134m' k_ok=$'\033[38;5;35m'   k_warn=$'\033[38;5;172m'
+  k_crit=$'\033[38;5;160m'    k_dir=$'\033[38;5;33m'  k_git=$'\033[38;5;130m'
+  k_cost=$'\033[38;5;29m'     k_dim=$'\033[38;5;244m' k_empty=$'\033[38;5;245m'
 else
   k_model=$'\033[1;95m'    k_ok=$'\033[38;5;155m' k_warn=$'\033[38;5;227m'
   k_crit=$'\033[1;31m'     k_dir=$'\033[38;5;111m' k_git=$'\033[38;5;180m'
-  k_cost=$'\033[38;5;150m' k_dim=$'\033[90m'
+  k_cost=$'\033[38;5;150m' k_dim=$'\033[90m'      k_empty=$'\033[38;5;240m'
 fi
 C_MODEL="${C_MODEL:-$k_model}"   C_BAR_OK="${C_BAR_OK:-$k_ok}"
 C_BAR_WARN="${C_BAR_WARN:-$k_warn}" C_BAR_CRIT="${C_BAR_CRIT:-$k_crit}"
 C_DIR="${C_DIR:-$k_dir}"         C_GIT="${C_GIT:-$k_git}"
 C_COST="${C_COST:-$k_cost}"      C_DIM="${C_DIM:-$k_dim}"
+C_BAR_EMPTY="${C_BAR_EMPTY:-$k_empty}"
 
 # 아이콘 — 이모지를 끄면 글자로 대체합니다.
 # 설정 파일에서 I_GIT 등을 직접 지정하면 그 값이 이깁니다 (Nerd Font 글리프 등).
@@ -360,7 +369,10 @@ do_config() {
     printf '\n  t) 두 줄로 표시   %s\n' "$([ "$(conf_get TWO_LINES)" = 1 ] && printf '켬' || printf '끔')"
     printf '  e) 이모지 사용    %s\n' "$([ "$(conf_get USE_EMOJI)" = 1 ] && printf '켬' || printf '끔')"
     printf '  a) 컨텍스트 알림  %s\n' "$([ "$(conf_get ENABLE_ALERT)" = 1 ] && printf '켬' || printf '끔')"
-    printf '  c) 색 구성        %s\n' "$([ "$(conf_get COLOR_SCHEME)" = light ] && printf '밝은 배경용' || printf '어두운 배경용')"
+    printf '  c) 색 구성        %s\n' "$(case "$(conf_get COLOR_SCHEME)" in
+             light)     printf '밝은 배경용' ;;
+             universal) printf '양쪽 겸용' ;;
+             *)         printf '어두운 배경용' ;; esac)"
     printf '\n  q) 끝내기\n'
     printf '\n\033[90m지금 이렇게 보입니다:\033[0m\n'
     "$0" --preview 2>/dev/null | sed 's/^/  /'
@@ -370,8 +382,12 @@ do_config() {
     local key=""
     case "$ans" in
       q|Q|"") printf '\n저장했습니다: %s\n상태줄이 다음에 갱신될 때 바로 반영됩니다.\n\n' "$STATUSLINE_CONF"; break ;;
-      c|C) if [ "$(conf_get COLOR_SCHEME)" = light ]; then conf_set COLOR_SCHEME dark
-           else conf_set COLOR_SCHEME light; fi
+      c|C) # 어두운 배경용 → 밝은 배경용 → 양쪽 겸용 → 다시 처음
+           case "$(conf_get COLOR_SCHEME)" in
+             light)     conf_set COLOR_SCHEME universal ;;
+             universal) conf_set COLOR_SCHEME dark ;;
+             *)         conf_set COLOR_SCHEME light ;;
+           esac
            continue ;;
       t|T) key="TWO_LINES" ;;
       e|E) key="USE_EMOJI" ;;
@@ -451,14 +467,23 @@ case "$USED_TOK" in ''|null|*[!0-9]*) USED_TOK=$(( TOK_READ + TOK_CREATE + TOK_I
 # ║  5. 그리기                                                        ║
 # ╚══════════════════════════════════════════════════════════════════╝
 
-draw_bar() {  # $1 = 퍼센트(정수)
-  local pct=$1 filled i out=""
+draw_bar() {  # $1 = 퍼센트(정수), $2 = 채운 칸 색 (주면 빈 칸을 따로 칠합니다)
+  # 빈 칸까지 채운 칸과 같은 색으로 칠하면 어디까지 찼는지 안 보입니다.
+  # $2 를 주면 빈 칸은 C_BAR_EMPTY 로 바꾸고, 막대 끝에서 원래 색으로 되돌립니다.
+  local pct=$1 col="${2:-}" filled i out=""
   [ "$pct" -gt 100 ] && pct=100
   [ "$pct" -lt 0 ] && pct=0
   filled=$(( pct * BAR_WIDTH / 100 ))
   for ((i=0; i<BAR_WIDTH; i++)); do
-    if [ "$i" -lt "$filled" ]; then out="${out}${BAR_FULL}"; else out="${out}${BAR_EMPTY}"; fi
+    if [ "$i" -lt "$filled" ]; then
+      out="${out}${BAR_FULL}"
+    else
+      if [ "$i" -eq "$filled" ] && [ -n "$col" ]; then out="${out}${C_BAR_EMPTY}"; fi
+      out="${out}${BAR_EMPTY}"
+    fi
   done
+  # 막대 뒤에 붙는 퍼센트 숫자는 다시 채운 칸 색으로 (빈 칸 색이 새지 않게)
+  if [ -n "$col" ] && [ "$filled" -lt "$BAR_WIDTH" ]; then out="${out}${col}"; fi
   printf '%s' "$out"
 }
 
@@ -484,8 +509,8 @@ fmt_short() {  # $1 = 초 → "3d5h" / "4h31m" / "15m"
   else                      printf '%dm' "$m"; fi
 }
 
-draw_bar_marked() {  # $1 = 채울 %, $2 = 마커 위치 % (음수면 마커 없음)
-  local pct=$1 mark=$2 filled mi i out=""
+draw_bar_marked() {  # $1 = 채울 %, $2 = 마커 위치 % (음수면 마커 없음), $3 = 채운 칸 색
+  local pct=$1 mark=$2 col="${3:-}" filled mi i out="" inempty=0
   [ "$pct" -gt 100 ] && pct=100; [ "$pct" -lt 0 ] && pct=0
   filled=$(( pct * BAR_WIDTH / 100 ))
   mi=-1
@@ -494,10 +519,18 @@ draw_bar_marked() {  # $1 = 채울 %, $2 = 마커 위치 % (음수면 마커 없
     [ "$mi" -ge "$BAR_WIDTH" ] && mi=$(( BAR_WIDTH - 1 ))
   fi
   for ((i=0; i<BAR_WIDTH; i++)); do
-    if   [ "$i" -eq "$mi" ];     then out="${out}${BAR_MARK}"
+    # 채운 구간이 끝나는 지점에서 한 번만 빈 칸 색으로 넘어갑니다
+    if [ "$i" -ge "$filled" ] && [ "$inempty" = 0 ] && [ -n "$col" ]; then
+      out="${out}${C_BAR_EMPTY}"; inempty=1
+    fi
+    if [ "$i" -eq "$mi" ]; then
+      # 경과 마커는 빈 칸 안에 있어도 보여야 하므로 채운 칸 색으로 그립니다
+      if [ "$inempty" = 1 ]; then out="${out}${col}${BAR_MARK}${C_BAR_EMPTY}"
+      else                        out="${out}${BAR_MARK}"; fi
     elif [ "$i" -lt "$filled" ]; then out="${out}${BAR_FULL}"
     else                              out="${out}${BAR_EMPTY}"; fi
   done
+  if [ "$inempty" = 1 ]; then out="${out}${col}"; fi
   printf '%s' "$out"
 }
 
@@ -530,7 +563,7 @@ render_rate() {  # $1=항목키 $2=아이콘 $3=% $4=리셋epoch $5=주기(초) 
 
   case " $PACE_BAR " in
     *" $key "*)
-      seg="${icon}${label}$(draw_bar_marked "$r" "$expected") ${r}%"
+      seg="${icon}${label}$(draw_bar_marked "$r" "$expected" "$col") ${r}%"
       if [ "$expected" -ge 0 ]; then
         if   [ "$d" -ge "$PACE_TOL" ];            then seg="${seg}${I_FAST}"
         elif [ "$d" -le $(( 0 - PACE_TOL )) ];    then seg="${seg}${I_SLOW}"; fi
@@ -584,7 +617,8 @@ elif [ "${CTX_SIZE:-0}" -gt 0 ] 2>/dev/null; then
   CTX_INT=$(( USED_TOK * 100 / CTX_SIZE ))
 fi
 if [ "$SHOW_CONTEXT" = 1 ] && [ -n "$CTX_INT" ]; then
-  add context "$(pct_color "$CTX_INT")$(draw_bar "$CTX_INT") ${CTX_INT}%${C_OFF}"
+  ctxcol=$(pct_color "$CTX_INT")
+  add context "${ctxcol}$(draw_bar "$CTX_INT" "$ctxcol") ${CTX_INT}%${C_OFF}"
 fi
 
 # 3. 현재 폴더
